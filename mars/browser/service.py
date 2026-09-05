@@ -1,6 +1,7 @@
 """Bounded browser service separating safe reads from mutations."""
 
 from dataclasses import dataclass
+from time import monotonic
 from urllib.parse import urlparse
 
 from mars.browser.models import BrowserPage, BrowserResult
@@ -18,6 +19,7 @@ class BrowserLimits:
     max_text_entries: int = 10
     max_page_size: int = 1_000_000
     max_extracted_text: int = 20_000
+    max_operation_seconds: float = 30.0
 
 
 class BrowserService:
@@ -34,7 +36,7 @@ class BrowserService:
             raise BrowserSecurityError("Only HTTP and HTTPS URLs are allowed")
         self._navigation += 1
         self._check_limit(self._navigation, self.limits.max_navigation, "navigation")
-        return self.provider.open(url)
+        return self._bounded(lambda: self.provider.open(url))
 
     def read_page(self) -> BrowserResult:
         page = self._current()
@@ -56,27 +58,40 @@ class BrowserService:
     def title(self) -> str:
         return self._current().title
 
+    def current_url(self) -> str:
+        return self._current().url
+
     def back(self) -> BrowserPage:
         self._navigation += 1
         self._check_limit(self._navigation, self.limits.max_navigation, "navigation")
-        return self.provider.back()
+        return self._bounded(self.provider.back)
 
     def forward(self) -> BrowserPage:
         self._navigation += 1
         self._check_limit(self._navigation, self.limits.max_navigation, "navigation")
-        return self.provider.forward()
+        return self._bounded(self.provider.forward)
 
     def click(self, identifier: str) -> BrowserResult:
         self._clicks += 1
         self._check_limit(self._clicks, self.limits.max_clicks, "click")
-        return BrowserResult(True, self.provider.click(identifier).__dict__)
+        return BrowserResult(True, self._bounded(lambda: self.provider.click(identifier)).__dict__)
 
     def enter_text(self, identifier: str, text: str) -> BrowserResult:
         self._text_entries += 1
         self._check_limit(self._text_entries, self.limits.max_text_entries, "text entry")
         if len(text) > self.limits.max_extracted_text:
             raise ValueError("Text input exceeds the browser limit")
-        return BrowserResult(True, self.provider.enter_text(identifier, text).__dict__)
+        return BrowserResult(True, self._bounded(lambda: self.provider.enter_text(identifier, text)).__dict__)
+
+    def close(self) -> None:
+        close = getattr(self.provider, "close", None)
+        if callable(close):
+            self._bounded(close)
+        if hasattr(self.provider, "current"):
+            try:
+                self.provider.current = None
+            except (AttributeError, TypeError):
+                pass
 
     def _current(self) -> BrowserPage:
         current = getattr(self.provider, "current", None)
@@ -88,3 +103,12 @@ class BrowserService:
     def _check_limit(current: int, maximum: int, label: str) -> None:
         if current > maximum:
             raise BrowserSecurityError(f"Browser {label} limit reached")
+
+    def _bounded(self, action):
+        started = monotonic()
+        result = action()
+        if monotonic() - started > self.limits.max_operation_seconds:
+            raise BrowserSecurityError("Browser operation time limit exceeded")
+        if isinstance(result, BrowserPage) and len(result.visible_text) > self.limits.max_page_size:
+            raise BrowserSecurityError("Browser page exceeds the configured size limit")
+        return result

@@ -39,6 +39,32 @@ class PageLinksTool(BrowserTool):
         return ToolResult.success_result(self.name, self.service.links().data, {"untrusted": True})
 
 
+class PageTitleTool(BrowserTool):
+    name = "page_title"
+    description = "Read the current page title as untrusted data."
+    input_schema = {"type": "object", "properties": {}}
+    def execute(self, arguments: dict[str, Any], context: ToolContext) -> ToolResult:
+        return ToolResult.success_result(self.name, {"title": self.service.title()}, {"untrusted": True})
+
+
+class CurrentUrlTool(BrowserTool):
+    name = "current_browser_url"
+    description = "Read the current browser URL."
+    input_schema = {"type": "object", "properties": {}}
+    def execute(self, arguments: dict[str, Any], context: ToolContext) -> ToolResult:
+        return ToolResult.success_result(self.name, {"url": self.service.current_url()}, {"untrusted": True})
+
+
+class CloseBrowserTool(BrowserTool):
+    name = "close_browser_session"
+    description = "Close the current controlled browser session."
+    permission_level = PermissionLevel.USER_CONFIRMATION
+    input_schema = {"type": "object", "properties": {}}
+    def execute(self, arguments: dict[str, Any], context: ToolContext) -> ToolResult:
+        self.service.close()
+        return ToolResult.success_result(self.name, {"closed": True})
+
+
 class ClickBrowserTool(BrowserTool):
     name = "click_browser_element"
     description = "Click an identified browser button."
@@ -60,6 +86,6 @@ class EnterBrowserTextTool(BrowserTool):
 
 
 def register_browser_tools(registry: ToolRegistry, service: BrowserService) -> ToolRegistry:
-    for tool in (OpenUrlTool(service), ReadPageTool(service), PageLinksTool(service), ClickBrowserTool(service), EnterBrowserTextTool(service)):
+    for tool in (OpenUrlTool(service), ReadPageTool(service), PageLinksTool(service), PageTitleTool(service), CurrentUrlTool(service), ClickBrowserTool(service), EnterBrowserTextTool(service), CloseBrowserTool(service)):
         registry.register(tool)
     return registry

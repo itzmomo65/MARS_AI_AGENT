@@ -29,3 +29,8 @@ operations require confirmation and bounded action, input, and elapsed-time
 limits. MARS does not
 implement cmd/PowerShell execution, registry changes, elevation, process
 termination, keylogging, surveillance, hidden control, or persistence.
+
+Voice, screen understanding, and browser sessions follow the same policy path.
+Voice has no background listener; screen captures are explicit and ephemeral;
+webpage output is untrusted. None of these components can directly invoke a
+Windows action or bypass ToolRegistry confirmation.

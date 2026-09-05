@@ -5,6 +5,7 @@ from mars.voice.interfaces import (
     MicrophoneState,
     MockSpeechToText,
     MockTextToSpeech,
+    SimpleWakeWordDetector,
     SpeechToTextProvider,
     TextToSpeechProvider,
     VoiceInput,
@@ -16,7 +17,7 @@ from mars.voice.local import FasterWhisperSpeechToText, LocalVoiceError, SoundDe
 
 __all__ = [
     "AudioChunk", "MicrophoneState", "MockSpeechToText", "MockTextToSpeech",
-    "SpeechToTextProvider", "TextToSpeechProvider", "VoiceInput",
+    "SpeechToTextProvider", "TextToSpeechProvider", "VoiceInput", "SimpleWakeWordDetector",
     "VoicePipeline", "VoicePipelineError", "WakeWordDetector",
     "create_voice_pipeline", "FasterWhisperSpeechToText", "LocalVoiceError",
     "SoundDeviceMicrophone", "WindowsLocalTextToSpeech",

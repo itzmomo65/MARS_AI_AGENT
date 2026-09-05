@@ -399,7 +399,7 @@ def main() -> int:
     vision_service = VisionService(
         MockVisionProvider(),
         permission=VisionPermission.ALLOWED if settings.vision_enabled else VisionPermission.DISABLED,
-        limits=VisionLimits(settings.max_image_bytes, settings.max_image_width, settings.max_image_height),
+        limits=VisionLimits(settings.max_image_bytes, settings.max_image_width, settings.max_image_height, max_requests=settings.vision_max_requests, max_response_characters=settings.vision_max_response_characters, max_operation_seconds=settings.vision_timeout_seconds),
     )
     browser_service = BrowserService(
         MockBrowserProvider(),
@@ -408,6 +408,7 @@ def main() -> int:
             settings.max_browser_clicks,
             settings.max_browser_text_entries,
             max_extracted_text=settings.max_browser_extracted_text,
+            max_operation_seconds=settings.browser_operation_timeout_seconds,
         ),
     )
     agent = MARSAgent(

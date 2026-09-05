@@ -23,12 +23,13 @@ class SoundDeviceMicrophone:
     name = "sounddevice"
 
     def __init__(
-        self, *, sample_rate: int = 16_000, max_duration: float = 30.0, max_audio_bytes: int = 10_000_000) -> None:
+        self, *, sample_rate: int = 16_000, max_duration: float = 30.0, max_audio_bytes: int = 10_000_000, device: str | int | None = None) -> None:
         if sample_rate <= 0 or max_duration <= 0 or max_audio_bytes <= 0:
             raise ValueError("microphone limits must be positive")
         self.sample_rate = sample_rate
         self.max_duration = max_duration
         self.max_audio_bytes = max_audio_bytes
+        self.device = device
         self._started = False
 
     def _backend(self):
@@ -41,7 +42,7 @@ class SoundDeviceMicrophone:
         # Checking the selected input before capture gives a useful, local error
         # without starting a background stream.
         try:
-            self._backend().check_input_settings(samplerate=self.sample_rate, channels=1)
+            self._backend().check_input_settings(device=self.device, samplerate=self.sample_rate, channels=1)
         except LocalVoiceError:
             raise
         except Exception as error:
@@ -62,7 +63,7 @@ class SoundDeviceMicrophone:
             raise LocalVoiceError("Configured recording exceeds the audio size limit")
         try:
             backend = self._backend()
-            recording = backend.rec(frames, samplerate=self.sample_rate, channels=1, dtype="int16", blocking=True)
+            recording = backend.rec(frames, device=self.device, samplerate=self.sample_rate, channels=1, dtype="int16", blocking=True)
             data = recording.tobytes()
         except LocalVoiceError:
             raise
@@ -78,11 +79,12 @@ class FasterWhisperSpeechToText:
 
     name = "local_whisper"
 
-    def __init__(self, model: str, *, max_audio_bytes: int = 10_000_000) -> None:
+    def __init__(self, model: str, *, max_audio_bytes: int = 10_000_000, language: str | None = None) -> None:
         if not model.strip():
             raise ValueError("STT model cannot be empty")
         self.model_name = model
         self.max_audio_bytes = max_audio_bytes
+        self.language = language
         self._model = None
 
     def _get_model(self):
@@ -111,7 +113,10 @@ class FasterWhisperSpeechToText:
         if not audio.data or len(audio.data) > self.max_audio_bytes or audio.sample_rate <= 0:
             raise LocalVoiceError("Audio input is invalid or exceeds the size limit")
         try:
-            segments, _info = self._get_model().transcribe(self._wav(audio), vad_filter=True)
+            options = {"vad_filter": True}
+            if self.language:
+                options["language"] = self.language
+            segments, _info = self._get_model().transcribe(self._wav(audio), **options)
             return "".join(segment.text for segment in segments).strip()
         except LocalVoiceError:
             raise

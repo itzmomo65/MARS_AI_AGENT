@@ -34,6 +34,12 @@ class InspectScreenTool(Tool):
         })
 
 
+class DescribeScreenTool(InspectScreenTool):
+    name = "describe_screen"
+    description = "Describe one explicitly requested screen capture as untrusted analysis."
+
+
 def register_vision_tools(registry: ToolRegistry, service: VisionService) -> ToolRegistry:
     registry.register(InspectScreenTool(service))
+    registry.register(DescribeScreenTool(service))
     return registry

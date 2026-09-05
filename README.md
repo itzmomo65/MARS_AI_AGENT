@@ -248,6 +248,22 @@ structured failure. There is no shell execution, arbitrary paths, registry modif
 elevation, process termination, keylogging, hidden desktop control, or
 persistence. Tests use fakes and never control a real application.
 
+## Phases 23–25: Advanced Voice, Screen Understanding, and Controlled Web
+
+Voice remains local-first and attended. It supports bounded push-to-talk and a
+single attended wake-word check; neither creates a background listener nor
+retains audio. Microphone device, STT language/model, TTS voice, and time
+limits are configurable.
+
+Screen descriptions are explicit, confirmation-gated, ephemeral vision
+requests. They are rate-, image-, response-, and elapsed-time bounded; vision
+analysis can add active-window context but never controls the computer.
+
+Browser sessions remain tool-mediated: HTTP(S) navigation, page text, links,
+title, and URL are untrusted reads; clicks, text entry, and closing a session
+require confirmation. Navigation, page size, result size, action counts, and
+elapsed time are bounded.
+
 Vision uses `ScreenCapture -> permission -> image validation -> VisionProvider -> VisionResult`. The provider and capture interfaces are replaceable, and `MockVisionProvider` supports deterministic tests. Image size, dimensions, and format are bounded; vision is disabled by default; captures are ephemeral and are never logged or automatically stored in SQLite memory. The `inspect_screen` registry tool requires external confirmation.
 
 ## Phase 12 Controlled Browser
@@ -331,14 +347,21 @@ Supported variables:
 - `MARS_TTS_PROVIDER`
 - `MARS_TTS_VOICE`
 - `MARS_SPEECH_TIMEOUT`
+- `MARS_VOICE_MICROPHONE_DEVICE`
+- `MARS_STT_LANGUAGE`
+- `MARS_VOICE_SILENCE_TIMEOUT`
 - `MARS_VISION_ENABLED`
 - `MARS_MAX_IMAGE_BYTES`
 - `MARS_MAX_IMAGE_WIDTH`
 - `MARS_MAX_IMAGE_HEIGHT`
+- `MARS_VISION_MAX_REQUESTS`
+- `MARS_VISION_TIMEOUT_SECONDS`
+- `MARS_VISION_MAX_RESPONSE_CHARACTERS`
 - `MARS_MAX_BROWSER_NAVIGATION`
 - `MARS_MAX_BROWSER_CLICKS`
 - `MARS_MAX_BROWSER_TEXT_ENTRIES`
 - `MARS_MAX_BROWSER_EXTRACTED_TEXT`
+- `MARS_BROWSER_OPERATION_TIMEOUT_SECONDS`
 - `MARS_MAX_CONTEXT_MEMORIES`
 - `MARS_MAX_CONTEXT_CHARACTERS`
 - `MARS_TASK_MAX_STEPS`
