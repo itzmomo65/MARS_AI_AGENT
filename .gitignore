@@ -8,3 +8,7 @@ __pycache__/
 data/
 desktop/frontend/node_modules/
 desktop/frontend/dist/
+build/
+dist/
+packaging-build*/
+package-output*/
