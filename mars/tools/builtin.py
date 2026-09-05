@@ -16,6 +16,10 @@ from mars.filesystem.tools import register_filesystem_tools
 from mars.windows.agent import WindowsAgent
 from mars.windows.tools import register_windows_tools
 from mars.windows.launch import LaunchApplicationTool
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from mars.computer.adapters import ComputerInteraction
 
 
 class EchoTool(Tool):
@@ -115,6 +119,7 @@ def create_default_registry(
     filesystem_service: FilesystemService | None = None,
     windows_agent: WindowsAgent | None = None,
     allowed_applications: frozenset[str] = frozenset(),
+    computer_interaction: "ComputerInteraction | None" = None,
     vision_service: VisionService | None = None,
     browser_service: BrowserService | None = None,
 ) -> ToolRegistry:
@@ -127,6 +132,11 @@ def create_default_registry(
         register_windows_tools(registry, windows_agent)
     if allowed_applications:
         registry.register(LaunchApplicationTool(allowed_applications))
+    if computer_interaction is not None:
+        # UI automation is always adapter-backed and each mutating tool is
+        # still confirmation-gated by ToolRegistry/MARSAgent.
+        from mars.computer.tools import register_computer_tools
+        register_computer_tools(registry, computer_interaction)
     if vision_service is not None:
         from mars.vision.tools import register_vision_tools
         register_vision_tools(registry, vision_service)

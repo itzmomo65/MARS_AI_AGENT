@@ -18,7 +18,7 @@ from mars.logging_config import configure_logging
 from mars.memory import Importance, MemoryCategory, SQLiteMemoryStore
 from mars.tools.builtin import create_default_registry
 from mars.planning import Plan, PlanStep, PlanValidator
-from mars.tasks import TaskManager
+from mars.tasks import SQLiteTaskStore, TaskManager
 from mars.tasks.manager import TaskLimits
 from mars.voice import VoicePipelineError, create_voice_pipeline
 from mars.voice.cli import voice_status
@@ -40,6 +40,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--source", default="user")
     parser.add_argument("--importance", choices=[importance.value for importance in Importance])
     parser.add_argument("--tag", action="append", default=[])
+    parser.add_argument("--project", help="Project identifier for project-scoped memory")
     parser.add_argument("--destination")
     parser.add_argument("--new-name")
     parser.add_argument("--overwrite", action="store_true")
@@ -89,8 +90,23 @@ def run_task_command(agent: MARSAgent, parts: list[str], settings: Settings) -> 
             max_retries=settings.task_max_retries,
             max_confirmations=settings.task_max_confirmations,
             max_output_size=settings.task_max_output_size,
+            max_execution_seconds=settings.task_max_execution_seconds,
         ),
+        SQLiteTaskStore(settings.data_dir / "tasks.db"),
     )
+    if parts[1] == "list":
+        print(json.dumps([_task_summary(task) for task in manager.list()], indent=2))
+        return 0
+    if parts[1] == "status":
+        if len(parts) < 3:
+            print("Error: task status requires an ID")
+            return 2
+        try:
+            print(json.dumps(_task_summary(manager.get(parts[2])), indent=2))
+            return 0
+        except KeyError as error:
+            print(json.dumps({"error": str(error)}))
+            return 2
     if parts[1] == "demo":
         task = manager.create(
             "Deterministic MARS task demo",
@@ -104,6 +120,18 @@ def run_task_command(agent: MARSAgent, parts: list[str], settings: Settings) -> 
         return 0
     print(f"Error: unknown task operation: {parts[1]}")
     return 2
+
+
+def _task_summary(task: object) -> dict[str, object]:
+    return {
+        "task_id": task.task_id,
+        "description": task.description,
+        "status": task.status.value,
+        "current_step": task.current_step,
+        "total_steps": task.total_steps,
+        "error": task.error,
+        "waiting_confirmation": task.pending_confirmation is not None,
+    }
 
 
 def run_filesystem_command(
@@ -169,7 +197,7 @@ def _memory_dict(memory: object) -> dict[str, object]:
     values = asdict(memory)
     for key in ("category", "importance"):
         values[key] = values[key].value
-    for key in ("created_at", "updated_at", "archived_at"):
+    for key in ("created_at", "updated_at", "last_accessed_at", "archived_at"):
         if values[key] is not None:
             values[key] = values[key].isoformat()
     return values
@@ -184,6 +212,7 @@ def run_memory_command(
     source: str,
     importance: str | None,
     tags: list[str],
+    project: str | None,
 ) -> int:
     if len(parts) < 2:
         print("Error: missing memory operation")
@@ -191,8 +220,15 @@ def run_memory_command(
     operation = parts[1]
     try:
         if operation == "list":
-            memories = agent.memory_store.list(active=None)  # type: ignore[union-attr]
+            memories = agent.memory_store.search(  # type: ignore[union-attr]
+                category=MemoryCategory(category) if category else None,
+                tags=tuple(tags), project_id=project, active=None,
+            )
             print(json.dumps([_memory_dict(memory) for memory in memories], indent=2))
+            return 0
+        if operation == "stats":
+            store = agent.memory_store
+            print(json.dumps({"total": store.count(active=None), "active": store.count(active=True), "archived": store.count(active=False)}, indent=2))  # type: ignore[union-attr]
             return 0
         if operation == "save":
             if category is None or content is None:
@@ -204,6 +240,7 @@ def run_memory_command(
                 source=source,
                 importance=Importance(importance or Importance.NORMAL),
                 tags=tuple(tags),
+                project_id=project,
             )
             print(json.dumps(_memory_dict(memory), indent=2))
             return 0
@@ -215,6 +252,7 @@ def run_memory_command(
                 source=source if source != "user" else None,
                 tags=tuple(tags),
                 active=None,
+                project_id=project,
             )
             print(json.dumps([_memory_dict(memory) for memory in memories], indent=2))
             return 0
@@ -232,6 +270,9 @@ def run_memory_command(
         if operation == "archive":
             print(json.dumps(_memory_dict(agent.archive_memory(memory_id)), indent=2))
             return 0
+        if operation == "restore":
+            print(json.dumps(_memory_dict(agent.memory_store.restore(memory_id)), indent=2))  # type: ignore[union-attr]
+            return 0
         if operation == "delete":
             deleted = agent.delete_memory(memory_id)
             print(json.dumps({"deleted": deleted, "id": memory_id}, indent=2))
@@ -247,6 +288,8 @@ def run_memory_command(
                 changes["importance"] = Importance(importance)
             if tags:
                 changes["tags"] = tuple(tags)
+            if project is not None:
+                changes["project_id"] = project
             updated = agent.memory_store.update_fields(  # type: ignore[union-attr]
                 memory_id, **changes
             )
@@ -320,6 +363,13 @@ def main() -> int:
     # open a database, or activate voice hardware.
     if args.command and args.command[0] == "llm":
         return run_llm_command(manager, args.command)
+    if args.command and args.command[0] == "desktop":
+        if len(args.command) > 1 and args.command[1] != "serve":
+            print(f"Error: unknown desktop operation: {args.command[1]}")
+            return 2
+        from mars.desktop import serve
+        serve()
+        return 0
     if args.command and args.command[0] == "voice" and len(args.command) <= 1:
         print(voice_status(settings.voice_enabled, settings.wake_word, settings.stt_provider, settings.tts_provider))
         return 0
@@ -406,6 +456,7 @@ def main() -> int:
                 source=args.source,
                 importance=args.importance,
                 tags=args.tag,
+                project=args.project,
             )
         if args.command[0] == "task":
             return run_task_command(agent, args.command, settings)

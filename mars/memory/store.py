@@ -39,6 +39,7 @@ class MemoryStore(ABC):
         source: str | None = None,
         active: bool | None = True,
         importance: Importance | None = None,
+        project_id: str | None = None,
     ) -> list[MemoryRecord]:
         """Search memories using structured local fields."""
 
@@ -49,6 +50,14 @@ class MemoryStore(ABC):
     @abstractmethod
     def archive(self, memory_id: str) -> MemoryRecord:
         """Mark a memory inactive without deleting it."""
+
+    @abstractmethod
+    def restore(self, memory_id: str) -> MemoryRecord:
+        """Restore an explicitly archived memory."""
+
+    @abstractmethod
+    def count(self, *, active: bool | None = None) -> int:
+        """Return a bounded aggregate count without exposing record content."""
 
     @abstractmethod
     def delete(self, memory_id: str) -> bool:
@@ -66,6 +75,8 @@ class MemoryStore(ABC):
             "importance",
             "tags",
             "metadata",
+            "project_id",
+            "last_accessed_at",
             "active",
             "archived_at",
         }

@@ -52,6 +52,8 @@ class MemoryRecord:
     updated_at: datetime = field(default_factory=_utc_now)
     active: bool = True
     archived_at: datetime | None = None
+    project_id: str | None = None
+    last_accessed_at: datetime | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.content, str) or not self.content.strip():
@@ -62,6 +64,8 @@ class MemoryRecord:
             object.__setattr__(self, "importance", Importance(self.importance))
         if not self.source.strip():
             raise ValueError("Memory source cannot be empty")
+        if self.project_id is not None and not self.project_id.strip():
+            raise ValueError("Project identifier cannot be empty")
         if any(pattern.search(self.content) for pattern in _SENSITIVE_PATTERNS):
             raise SensitiveMemoryError("Memory content resembles sensitive credential data")
         normalized_tags = tuple(
@@ -80,6 +84,7 @@ class MemoryRecord:
         importance: Importance = Importance.NORMAL,
         tags: tuple[str, ...] | list[str] = (),
         metadata: dict[str, Any] | None = None,
+        project_id: str | None = None,
     ) -> "MemoryRecord":
         return cls(
             content=content,
@@ -88,4 +93,5 @@ class MemoryRecord:
             importance=importance,
             tags=tuple(tags),
             metadata=metadata or {},
+            project_id=project_id,
         )

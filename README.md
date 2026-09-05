@@ -34,7 +34,7 @@ Implemented:
 - Optional Playwright browser adapter with mock fallback
 - Bounded task/workflow manager with checkpoints and confirmation states
 
-Not implemented yet: arbitrary terminal execution, autonomous execution, self-modification, Android, desktop UI, and multi-device communication. Real local provider and voice adapters require their configured local runtimes and optional voice dependencies.
+Not implemented yet: arbitrary terminal execution, unrestricted autonomous execution, self-modification, Android, and multi-device communication. Real local provider and voice adapters require their configured local runtimes and optional voice dependencies.
 
 ## Quick start
 
@@ -212,7 +212,40 @@ and never starts recording. `python -m mars voice test` is the explicitly
 attended, bounded push-to-talk path; it requires `MARS_VOICE_ENABLED=true` and
 still sends any requested tools through the normal confirmation boundary.
 
+## Phases 19–21: Persistent Memory, Bounded Tasks, and Desktop UI
+
+Phase 19 extends the local SQLite memory store with project identifiers,
+last-access timestamps, deterministic local ranking, archive restore, and
+aggregate counts. Memory is still explicit: MARS does not persist every chat.
+Use `python -m mars memory stats`, `memory list --project <id>`, and
+`memory restore <id>` for attended memory control.
+
+Phase 20 persists task metadata and safe checkpoint summaries in `tasks.db`.
+The planner produces validated plan data only; `TaskManager` remains the only
+route to ToolRegistry execution, permissions, confirmations, retries, and
+limits. Use `python -m mars task list` and `python -m mars task status <id>`
+to inspect task history. Tool output is deliberately not stored in task
+history.
+
+Phase 21 provides an optional local desktop boundary. Start its loopback-only
+API with `python -m mars desktop serve`; it refuses non-loopback binding and
+does not provide shell or arbitrary filesystem endpoints. The separate React
+frontend is in `desktop/frontend`. To run it, install dependencies there and
+use `npm run dev`; it communicates only with the local MARS API at `/api`.
+The frontend never contacts an LLM provider directly and cannot authorize a
+tool confirmation.
+
 ## Phase 11 Vision
+
+## Phase 22: Windows Application Control
+
+Windows application control is local, adapter-based, and allowlist-only.
+Launching, switching applications, invoking UI controls, and entering text are
+confirmation-gated registry tools. UI input checks the active application's
+identifier plus action and input-size limits before calling the injected
+adapter. There is no shell execution, arbitrary paths, registry modification,
+elevation, process termination, keylogging, hidden desktop control, or
+persistence. Tests use fakes and never control a real application.
 
 Vision uses `ScreenCapture -> permission -> image validation -> VisionProvider -> VisionResult`. The provider and capture interfaces are replaceable, and `MockVisionProvider` supports deterministic tests. Image size, dimensions, and format are bounded; vision is disabled by default; captures are ephemeral and are never logged or automatically stored in SQLite memory. The `inspect_screen` registry tool requires external confirmation.
 

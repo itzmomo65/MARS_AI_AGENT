@@ -138,6 +138,7 @@ class MARSAgent:
         importance: Importance = Importance.NORMAL,
         tags: tuple[str, ...] = (),
         metadata: dict[str, object] | None = None,
+        project_id: str | None = None,
     ) -> MemoryRecord:
         store = self._require_memory_store()
         memory = MemoryRecord.create(
@@ -147,6 +148,7 @@ class MARSAgent:
             importance=importance,
             tags=tags,
             metadata=metadata,
+            project_id=project_id,
         )
         logger.info("Memory created: %s (%s)", memory.id, memory.category.value)
         return store.save(memory)

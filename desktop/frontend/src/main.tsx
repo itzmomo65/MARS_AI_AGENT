@@ -1,0 +1,23 @@
+import { useEffect, useState } from "react";
+import { createRoot } from "react-dom/client";
+import "./style.css";
+
+type Status = { llm: { active_provider: string; openai: string }; voice: { microphone: string; stt: string; tts: string }; tasks: number };
+type Task = { task_id: string; description: string; status: string; current_step: number; total_steps: number; error?: string; confirmation?: { details?: { reason?: string; target?: string } } };
+const api = async <T,>(path: string, body?: object): Promise<T> => {
+  const response = await fetch(path, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : undefined);
+  const value = await response.json(); if (!response.ok) throw new Error(value.error || "Request failed"); return value;
+};
+
+function App() {
+  const [status, setStatus] = useState<Status | null>(null); const [tasks, setTasks] = useState<Task[]>([]);
+  const [message, setMessage] = useState(""); const [taskRequest, setTaskRequest] = useState(""); const [conversation, setConversation] = useState<string[]>([]); const [events, setEvents] = useState<string[]>([]); const [error, setError] = useState("");
+  const refresh = () => Promise.all([api<Status>("/api/status"), api<Task[]>("/api/tasks")]).then(([s, t]) => { setStatus(s); setTasks(t); }).catch(e => setError(String(e.message)));
+  useEffect(() => { void refresh(); const timer = window.setInterval(() => void refresh(), 3000); return () => window.clearInterval(timer); }, []);
+  const send = async () => { if (!message.trim()) return; const text = message; setMessage(""); try { const result = await api<{message:string}>("/api/chat", { message: text }); setConversation(c => [...c, `You: ${text}`, `MARS: ${result.message}`]); } catch (e) { setError(String((e as Error).message)); } };
+  const switchProvider = async (connect: boolean) => { try { await api(connect ? "/api/llm/connect-openai" : "/api/llm/disconnect-openai", {}); await refresh(); } catch (e) { setError(String((e as Error).message)); } };
+  const confirm = async (task: Task, approved: boolean) => { try { await api(`/api/tasks/${task.task_id}/confirm`, { approved }); setEvents(e => [...e, `${approved ? "Approved" : "Denied"}: ${task.description}`]); await refresh(); } catch (e) { setError(String((e as Error).message)); } };
+  const createTask = async () => { if (!taskRequest.trim()) return; try { const task = await api<Task>("/api/tasks", { request: taskRequest }); setEvents(e => [...e, `Task ${task.status}: ${task.description}`]); setTaskRequest(""); await refresh(); } catch (e) { setError(String((e as Error).message)); } };
+  return <main><header><h1>MARS</h1><span>Local desktop control</span></header>{error && <p className="error">{error}</p>}<section className="grid"><article className="chat"><h2>Conversation</h2><div className="messages">{conversation.map((line, i) => <p key={i}>{line}</p>)}</div><div className="composer"><input value={message} onChange={e => setMessage(e.target.value)} onKeyDown={e => e.key === "Enter" && void send()} placeholder="Message MARS"/><button onClick={() => void send()}>Send</button></div></article><aside><h2>Status</h2><p>Provider: <b>{status?.llm.active_provider ?? "loading"}</b></p><p>OpenAI: {status?.llm.openai ?? "loading"}</p><button onClick={() => void switchProvider(true)}>Connect OpenAI</button><button onClick={() => void switchProvider(false)}>Use local</button><h2>Voice</h2><p>Mic: {status?.voice.microphone ?? "loading"}</p><p>STT: {status?.voice.stt ?? "loading"}</p><p>TTS: {status?.voice.tts ?? "loading"}</p><button onClick={() => void api("/api/voice/test", {}).catch(e => setError(String(e.message)))}>Push-to-talk test</button></aside></section><section><h2>Tasks ({status?.tasks ?? 0})</h2><div className="composer"><input value={taskRequest} onChange={e => setTaskRequest(e.target.value)} placeholder="Plan a bounded task"/><button onClick={() => void createTask()}>Create task</button></div>{tasks.map(task => <article className="task" key={task.task_id}><b>{task.status}</b> · {task.current_step}/{task.total_steps} · {task.description}{task.error && <p className="error">{task.error}</p>}{task.confirmation && <div className="confirm"><span>Confirmation required: {task.confirmation.details?.reason} {task.confirmation.details?.target}</span><button onClick={() => void confirm(task, true)}>Approve</button><button onClick={() => void confirm(task, false)}>Deny</button></div>}</article>)}</section><section><h2>Activity</h2>{events.length ? events.map((event, index) => <p key={index}>{event}</p>) : <p>No local activity yet.</p>}</section></main>;
+}
+createRoot(document.getElementById("root")!).render(<App />);

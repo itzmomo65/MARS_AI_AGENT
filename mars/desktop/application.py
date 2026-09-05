@@ -1,0 +1,107 @@
+"""Authoritative local application service used by the desktop API."""
+
+from __future__ import annotations
+
+from dataclasses import asdict
+from typing import Any
+
+from mars.browser import BrowserLimits, BrowserService, MockBrowserProvider
+from mars.config import Settings
+from mars.context import ContextAssembler, ContextPolicy, MemoryRetriever
+from mars.core.agent import MARSAgent
+from mars.filesystem import FilesystemLimits, FilesystemService
+from mars.llm.factory import create_llm_provider
+from mars.llm.manager import ProviderManager
+from mars.memory import SQLiteMemoryStore
+from mars.planning import LLMPlanner, PlanValidator
+from mars.tasks import SQLiteTaskStore, TaskAgent, TaskManager
+from mars.tasks.manager import TaskLimits
+from mars.tools.builtin import create_default_registry
+from mars.vision import MockVisionProvider, VisionLimits, VisionPermission, VisionService
+from mars.voice import create_voice_pipeline
+from mars.windows import WindowsAgent
+from mars.windows.agent import WindowsLimits
+
+
+class MarsApplication:
+    """Keeps the frontend outside MARS Core and denies implicit confirmation."""
+
+    def __init__(self, settings: Settings, agent: MARSAgent, providers: ProviderManager, tasks: TaskManager) -> None:
+        self.settings = settings
+        self.agent = agent
+        self.providers = providers
+        self.tasks = tasks
+
+    def status(self) -> dict[str, Any]:
+        return {"llm": self.providers.status(), "voice": self.voice_status(), "tasks": len(self.tasks.list())}
+
+    def voice_status(self) -> dict[str, Any]:
+        return {
+            "enabled": self.settings.voice_enabled,
+            "microphone": "ready" if self.settings.voice_enabled else "disabled",
+            "stt": self.settings.stt_provider,
+            "tts": self.settings.tts_provider,
+            "wake_word": self.settings.wake_word,
+            "wake_word_active": False,
+        }
+
+    def chat(self, message: str) -> dict[str, str]:
+        if not isinstance(message, str) or not message.strip() or len(message) > 8_000:
+            raise ValueError("Chat message must be between 1 and 8000 characters")
+        response = self.agent.chat_with_tools(message)  # no frontend confirmation is authorization
+        return {"message": response.message.content, "provider": response.provider, "model": response.model}
+
+    def create_task(self, request: str) -> dict[str, Any]:
+        planner = LLMPlanner(self.agent.provider, self.agent.registry, PlanValidator(self.agent.registry))
+        task = TaskAgent(planner, self.tasks).create_from_request(request)
+        # Safe steps may run immediately; confirmation-gated steps stop at the
+        # backend-owned waiting state and are never approved by the frontend.
+        self.tasks.start(task.task_id)
+        return self.task_summary(self.tasks.get(task.task_id))
+
+    def cancel_task(self, task_id: str) -> dict[str, Any]:
+        return self.task_summary(self.tasks.cancel(task_id))
+
+    def confirm_task(self, task_id: str, approved: bool) -> dict[str, Any]:
+        if not isinstance(approved, bool):
+            raise ValueError("Confirmation decision must be a boolean")
+        result = self.tasks.resume(task_id, lambda _name, _details: approved)
+        return {"task_id": result.task_id, "status": result.status.value, "error": result.error}
+
+    def list_tasks(self) -> list[dict[str, Any]]:
+        return [self.task_summary(task) for task in self.tasks.list()]
+
+    @staticmethod
+    def task_summary(task: Any) -> dict[str, Any]:
+        return {
+            "task_id": task.task_id, "description": task.description,
+            "status": task.status.value, "current_step": task.current_step,
+            "total_steps": task.total_steps, "error": task.error,
+            "confirmation": task.pending_confirmation,
+        }
+
+    def connect_openai(self) -> dict[str, str]:
+        self.providers.connect_openai()
+        return self.providers.status()
+
+    def disconnect_openai(self) -> dict[str, str]:
+        self.providers.disconnect_openai()
+        return self.providers.status()
+
+    def voice_test(self) -> str:
+        pipeline = create_voice_pipeline(self.settings, lambda text: self.chat(text)["message"])
+        return pipeline.push_to_talk()
+
+
+def create_application(settings: Settings | None = None) -> MarsApplication:
+    settings = settings or Settings.from_environment()
+    providers = ProviderManager(settings)
+    provider = providers if settings.llm_provider == "local" else create_llm_provider(settings)
+    filesystem = FilesystemService(settings.allowed_roots, FilesystemLimits(settings.max_file_read_size, settings.max_file_write_size, settings.max_directory_entries))
+    windows = WindowsAgent(limits=WindowsLimits(max_processes=settings.max_directory_entries, max_windows=settings.max_directory_entries, clipboard_enabled=settings.windows_clipboard_enabled))
+    vision = VisionService(MockVisionProvider(), permission=VisionPermission.ALLOWED if settings.vision_enabled else VisionPermission.DISABLED, limits=VisionLimits(settings.max_image_bytes, settings.max_image_width, settings.max_image_height))
+    browser = BrowserService(MockBrowserProvider(), BrowserLimits(settings.max_browser_navigation, settings.max_browser_clicks, settings.max_browser_text_entries, max_extracted_text=settings.max_browser_extracted_text))
+    memory = SQLiteMemoryStore(settings.data_dir / "mars.db")
+    agent = MARSAgent(provider, create_default_registry(filesystem, windows, settings.allowed_applications, vision, browser), allowed_permissions=settings.allowed_permissions, memory_store=memory, context_assembler=ContextAssembler(MemoryRetriever(memory), ContextPolicy(settings.max_context_memories, settings.max_context_characters)))
+    tasks = TaskManager(agent, PlanValidator(agent.registry), TaskLimits(settings.task_max_steps, settings.task_max_tool_calls, settings.task_max_retries, settings.task_max_confirmations, settings.task_max_output_size, settings.task_max_execution_seconds), SQLiteTaskStore(settings.data_dir / "tasks.db"))
+    return MarsApplication(settings, agent, providers, tasks)

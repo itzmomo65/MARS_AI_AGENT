@@ -21,6 +21,8 @@ CREATE TABLE IF NOT EXISTS memories (
     updated_at TEXT NOT NULL,
     importance TEXT NOT NULL,
     metadata TEXT NOT NULL,
+    project_id TEXT,
+    last_accessed_at TEXT,
     active INTEGER NOT NULL CHECK (active IN (0, 1)),
     archived_at TEXT
 );
@@ -68,14 +70,20 @@ class SQLiteMemoryStore(MemoryStore):
     def initialize(self) -> None:
         with self._connection() as connection:
             connection.executescript(_SCHEMA)
+            columns = {row["name"] for row in connection.execute("PRAGMA table_info(memories)")}
+            if "project_id" not in columns:
+                connection.execute("ALTER TABLE memories ADD COLUMN project_id TEXT")
+            if "last_accessed_at" not in columns:
+                connection.execute("ALTER TABLE memories ADD COLUMN last_accessed_at TEXT")
+            connection.execute("CREATE INDEX IF NOT EXISTS idx_memories_project_id ON memories(project_id)")
 
     def save(self, memory: MemoryRecord) -> MemoryRecord:
         with self._connection() as connection:
             connection.execute(
                 """INSERT INTO memories
                 (id, content, category, source, created_at, updated_at,
-                 importance, metadata, active, archived_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                 importance, metadata, project_id, last_accessed_at, active, archived_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (
                     memory.id,
                     memory.content,
@@ -85,6 +93,8 @@ class SQLiteMemoryStore(MemoryStore):
                     _timestamp(memory.updated_at),
                     memory.importance.value,
                     json.dumps(memory.metadata),
+                    memory.project_id,
+                    _timestamp(memory.last_accessed_at),
                     int(memory.active),
                     _timestamp(memory.archived_at),
                 ),
@@ -102,6 +112,9 @@ class SQLiteMemoryStore(MemoryStore):
             ).fetchone()
             if row is None:
                 return None
+            accessed = datetime.now(timezone.utc)
+            connection.execute("UPDATE memories SET last_accessed_at = ? WHERE id = ?", (_timestamp(accessed), memory_id))
+            row = connection.execute("SELECT * FROM memories WHERE id = ?", (memory_id,)).fetchone()
             return self._record_from_row(connection, row)
 
     def list(
@@ -121,6 +134,7 @@ class SQLiteMemoryStore(MemoryStore):
         source: str | None = None,
         active: bool | None = True,
         importance: Importance | None = None,
+        project_id: str | None = None,
     ) -> list[MemoryRecord]:
         clauses = ["1 = 1"]
         parameters: list[Any] = []
@@ -140,6 +154,9 @@ class SQLiteMemoryStore(MemoryStore):
         if importance is not None:
             clauses.append("m.importance = ?")
             parameters.append(Importance(importance).value)
+        if project_id is not None:
+            clauses.append("m.project_id = ?")
+            parameters.append(project_id)
         for tag in tags:
             clauses.append(
                 "EXISTS (SELECT 1 FROM memory_tags mt "
@@ -147,13 +164,19 @@ class SQLiteMemoryStore(MemoryStore):
             )
             parameters.append(tag.strip().lower())
 
-        query = (
-            "SELECT m.* FROM memories m WHERE "
-            + " AND ".join(clauses)
-            + " ORDER BY m.updated_at DESC"
+        # Ranking is entirely local and deterministic: query relevance, then
+        # importance, project match/filter, recency, and finally stable ID.
+        relevance = "0"
+        relevance_parameters: list[Any] = []
+        if text:
+            relevance = "CASE WHEN lower(m.content) LIKE lower(?) THEN 1 ELSE 0 END"
+            relevance_parameters.append(f"%{text}%")
+        query = "SELECT m.*, " + relevance + " AS relevance FROM memories m WHERE " + " AND ".join(clauses) + (
+            " ORDER BY relevance DESC, CASE m.importance WHEN 'high' THEN 2 WHEN 'normal' THEN 1 ELSE 0 END DESC, "
+            "m.updated_at DESC, m.id ASC"
         )
         with self._connection() as connection:
-            rows = connection.execute(query, parameters).fetchall()
+            rows = connection.execute(query, relevance_parameters + parameters).fetchall()
             return [self._record_from_row(connection, row) for row in rows]
 
     def update(self, memory: MemoryRecord) -> MemoryRecord:
@@ -165,7 +188,7 @@ class SQLiteMemoryStore(MemoryStore):
                 raise MemoryNotFoundError(memory.id)
             connection.execute(
                 """UPDATE memories SET content = ?, category = ?, source = ?,
-                created_at = ?, updated_at = ?, importance = ?, metadata = ?,
+                created_at = ?, updated_at = ?, importance = ?, metadata = ?, project_id = ?, last_accessed_at = ?,
                 active = ?, archived_at = ? WHERE id = ?""",
                 (
                     memory.content,
@@ -175,6 +198,8 @@ class SQLiteMemoryStore(MemoryStore):
                     _timestamp(memory.updated_at),
                     memory.importance.value,
                     json.dumps(memory.metadata),
+                    memory.project_id,
+                    _timestamp(memory.last_accessed_at),
                     int(memory.active),
                     _timestamp(memory.archived_at),
                     memory.id,
@@ -200,13 +225,36 @@ class SQLiteMemoryStore(MemoryStore):
                 importance=memory.importance,
                 tags=memory.tags,
                 metadata=memory.metadata,
+                project_id=memory.project_id,
                 id=memory.id,
                 created_at=memory.created_at,
                 updated_at=now,
+                last_accessed_at=memory.last_accessed_at,
                 active=False,
                 archived_at=now,
             )
         )
+
+    def restore(self, memory_id: str) -> MemoryRecord:
+        memory = self.get(memory_id)
+        if memory is None:
+            raise MemoryNotFoundError(memory_id)
+        return self.update(MemoryRecord(
+            content=memory.content, category=memory.category, source=memory.source,
+            importance=memory.importance, tags=memory.tags, metadata=memory.metadata,
+            project_id=memory.project_id, id=memory.id, created_at=memory.created_at,
+            updated_at=datetime.now(timezone.utc), last_accessed_at=memory.last_accessed_at,
+            active=True, archived_at=None,
+        ))
+
+    def count(self, *, active: bool | None = None) -> int:
+        query = "SELECT COUNT(*) AS count FROM memories"
+        parameters: tuple[Any, ...] = ()
+        if active is not None:
+            query += " WHERE active = ?"
+            parameters = (int(active),)
+        with self._connection() as connection:
+            return int(connection.execute(query, parameters).fetchone()["count"])
 
     def delete(self, memory_id: str) -> bool:
         with self._connection() as connection:
@@ -226,9 +274,11 @@ class SQLiteMemoryStore(MemoryStore):
             importance=Importance(row["importance"]),
             tags=tuple(tag["tag"] for tag in tag_rows),
             metadata=json.loads(row["metadata"]),
+            project_id=row["project_id"],
             id=row["id"],
             created_at=_parse_timestamp(row["created_at"]),
             updated_at=_parse_timestamp(row["updated_at"]),
+            last_accessed_at=_parse_timestamp(row["last_accessed_at"]),
             active=bool(row["active"]),
             archived_at=_parse_timestamp(row["archived_at"]),
         )

@@ -54,7 +54,24 @@ class ScreenshotTool(Tool):
         return ToolResult.success_result(self.name, self.interaction.screenshot(arguments["max_bytes"]))
 
 
+class SwitchApplicationTool(Tool):
+    """Confirmation-gated application switching for configured application IDs."""
+    name = "switch_approved_application"
+    description = "Switch to one configured, approved Windows application."
+    permission_level = PermissionLevel.USER_CONFIRMATION
+    input_schema = {"type": "object", "properties": {"application": {"type": "string"}}, "required": ["application"]}
+
+    def __init__(self, interaction: ComputerInteraction) -> None:
+        self.interaction = interaction
+
+    def execute(self, arguments: dict[str, Any], context: ToolContext) -> ToolResult:
+        return ToolResult.success_result(self.name, self.interaction.switch_application(arguments["application"]))
+
+    def confirmation_metadata(self, arguments: dict[str, Any]) -> dict[str, Any]:
+        return {"operation": self.name, "target": arguments.get("application"), "reason": self.description, "risk": "This changes the focused application."}
+
+
 def register_computer_tools(registry: ToolRegistry, interaction: ComputerInteraction) -> ToolRegistry:
-    for tool in (ActiveWindowComputerTool(interaction), InvokeUiElementTool(interaction), EnterTextTool(interaction), ScreenshotTool(interaction)):
+    for tool in (ActiveWindowComputerTool(interaction), InvokeUiElementTool(interaction), EnterTextTool(interaction), ScreenshotTool(interaction), SwitchApplicationTool(interaction)):
         registry.register(tool)
     return registry

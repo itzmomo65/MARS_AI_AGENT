@@ -60,6 +60,7 @@ class Settings:
     task_max_retries: int = 2
     task_max_confirmations: int = 5
     task_max_output_size: int = 16_384
+    task_max_execution_seconds: float = 300.0
     allowed_permissions: frozenset[PermissionLevel] = frozenset({PermissionLevel.SAFE})
 
     @classmethod
@@ -134,5 +135,6 @@ class Settings:
             task_max_retries=int(os.getenv("MARS_TASK_MAX_RETRIES", "2")),
             task_max_confirmations=int(os.getenv("MARS_TASK_MAX_CONFIRMATIONS", "5")),
             task_max_output_size=int(os.getenv("MARS_TASK_MAX_OUTPUT_SIZE", "16384")),
+            task_max_execution_seconds=float(os.getenv("MARS_TASK_MAX_EXECUTION_SECONDS", "300")),
             allowed_permissions=permissions,
         )

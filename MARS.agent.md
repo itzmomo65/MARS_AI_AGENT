@@ -1,4 +1,4 @@
-# MARS provider and voice boundaries
+# MARS capability boundaries
 
 MARS is local-first.  Its normal provider state is `LOCAL`, using the local
 HTTP runtime configured by `MARS_LOCAL_BASE_URL` and `MARS_LOCAL_MODEL`.
@@ -15,3 +15,16 @@ Voice remains disabled by default.  The optional `voice` extra provides local
 push-to-talk microphone input, local faster-whisper STT, and Windows-friendly
 local pyttsx3 TTS.  It does not continuously listen, upload audio, or persist
 raw microphone audio.
+
+Tasks are bounded and persistent. `TaskManager` is the only task route to
+ToolRegistry execution; it records safe checkpoint metadata, enforces limits,
+and pauses interrupted in-flight tasks rather than replaying an unknown action.
+
+The desktop API is loopback-only and never exposes credentials, arbitrary
+filesystem, or shell endpoints. UI confirmation only sends a decision; backend
+ToolRegistry policy remains authoritative.
+
+Windows application control is allowlist-only and adapter-backed. Mutating UI
+operations require confirmation and bounded action/input limits. MARS does not
+implement cmd/PowerShell execution, registry changes, elevation, process
+termination, keylogging, surveillance, hidden control, or persistence.
