@@ -36,6 +36,9 @@ class Settings:
     max_tool_result_size: int = 16_384
     allowed_applications: frozenset[str] = frozenset()
     windows_clipboard_enabled: bool = False
+    windows_max_ui_actions: int = 5
+    windows_max_ui_input_length: int = 1_000
+    windows_ui_action_timeout_seconds: float = 10.0
     voice_enabled: bool = False
     wake_word: str = "Hey MARS"
     stt_provider: str = "local"
@@ -111,6 +114,9 @@ class Settings:
             max_tool_result_size=int(os.getenv("MARS_MAX_TOOL_RESULT_SIZE", "16384")),
             allowed_applications=allowed_applications,
             windows_clipboard_enabled=os.getenv("MARS_WINDOWS_CLIPBOARD_ENABLED", "false").lower() in {"1", "true", "yes"},
+            windows_max_ui_actions=int(os.getenv("MARS_WINDOWS_MAX_UI_ACTIONS", "5")),
+            windows_max_ui_input_length=int(os.getenv("MARS_WINDOWS_MAX_UI_INPUT_LENGTH", "1000")),
+            windows_ui_action_timeout_seconds=float(os.getenv("MARS_WINDOWS_UI_ACTION_TIMEOUT_SECONDS", "10")),
             voice_enabled=os.getenv("MARS_VOICE_ENABLED", "false").lower() in {"1", "true", "yes"},
             wake_word=os.getenv("MARS_WAKE_WORD", "Hey MARS"),
             stt_provider=os.getenv("MARS_STT_PROVIDER", "local"),

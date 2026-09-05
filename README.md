@@ -243,7 +243,8 @@ Windows application control is local, adapter-based, and allowlist-only.
 Launching, switching applications, invoking UI controls, and entering text are
 confirmation-gated registry tools. UI input checks the active application's
 identifier plus action and input-size limits before calling the injected
-adapter. There is no shell execution, arbitrary paths, registry modification,
+adapter. Adapter calls exceeding the configured action-time limit return a
+structured failure. There is no shell execution, arbitrary paths, registry modification,
 elevation, process termination, keylogging, hidden desktop control, or
 persistence. Tests use fakes and never control a real application.
 
@@ -321,6 +322,9 @@ Supported variables:
 - `MARS_MAX_TOOL_RESULT_SIZE`
 - `MARS_ALLOWED_APPLICATIONS`
 - `MARS_WINDOWS_CLIPBOARD_ENABLED`
+- `MARS_WINDOWS_MAX_UI_ACTIONS`
+- `MARS_WINDOWS_MAX_UI_INPUT_LENGTH`
+- `MARS_WINDOWS_UI_ACTION_TIMEOUT_SECONDS`
 - `MARS_VOICE_ENABLED`
 - `MARS_WAKE_WORD`
 - `MARS_STT_PROVIDER`

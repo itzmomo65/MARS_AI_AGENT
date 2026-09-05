@@ -19,6 +19,30 @@ class ActiveWindowComputerTool(Tool):
         return ToolResult.success_result(self.name, self.interaction.active_window())
 
 
+class InspectUiElementTool(Tool):
+    name = "inspect_ui_element"
+    description = "Inspect one supported UI element in the active approved application."
+    input_schema = {"type": "object", "properties": {"identifier": {"type": "string"}}, "required": ["identifier"]}
+
+    def __init__(self, interaction: ComputerInteraction) -> None:
+        self.interaction = interaction
+
+    def execute(self, arguments: dict[str, Any], context: ToolContext) -> ToolResult:
+        return ToolResult.success_result(self.name, self.interaction.inspect_element(arguments["identifier"]))
+
+
+class ListApprovedApplicationsTool(Tool):
+    name = "list_approved_applications"
+    description = "List configured application identifiers approved for local control."
+    input_schema = {"type": "object", "properties": {}}
+
+    def __init__(self, interaction: ComputerInteraction) -> None:
+        self.interaction = interaction
+
+    def execute(self, arguments: dict[str, Any], context: ToolContext) -> ToolResult:
+        return ToolResult.success_result(self.name, {"applications": sorted(self.interaction.allowed_applications)})
+
+
 class InvokeUiElementTool(Tool):
     name = "invoke_ui_element"
     description = "Invoke one identified UI element."
@@ -72,6 +96,6 @@ class SwitchApplicationTool(Tool):
 
 
 def register_computer_tools(registry: ToolRegistry, interaction: ComputerInteraction) -> ToolRegistry:
-    for tool in (ActiveWindowComputerTool(interaction), InvokeUiElementTool(interaction), EnterTextTool(interaction), ScreenshotTool(interaction), SwitchApplicationTool(interaction)):
+    for tool in (ActiveWindowComputerTool(interaction), InspectUiElementTool(interaction), ListApprovedApplicationsTool(interaction), InvokeUiElementTool(interaction), EnterTextTool(interaction), ScreenshotTool(interaction), SwitchApplicationTool(interaction)):
         registry.register(tool)
     return registry

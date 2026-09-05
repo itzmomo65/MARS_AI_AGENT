@@ -25,6 +25,7 @@ filesystem, or shell endpoints. UI confirmation only sends a decision; backend
 ToolRegistry policy remains authoritative.
 
 Windows application control is allowlist-only and adapter-backed. Mutating UI
-operations require confirmation and bounded action/input limits. MARS does not
+operations require confirmation and bounded action, input, and elapsed-time
+limits. MARS does not
 implement cmd/PowerShell execution, registry changes, elevation, process
 termination, keylogging, surveillance, hidden control, or persistence.

@@ -1,6 +1,7 @@
 """UI automation, input, and screenshot boundaries with no GUI dependency."""
 
 from dataclasses import dataclass
+from time import monotonic
 from typing import Any, Protocol
 
 
@@ -30,14 +31,15 @@ class ScreenCaptureProvider(Protocol):
 
 
 class ComputerInteraction:
-    def __init__(self, ui: UIAutomationAdapter, screen: ScreenCaptureProvider | None = None, max_actions: int = 5, max_input_length: int = 1000, allowed_applications: frozenset[str] = frozenset()) -> None:
+    def __init__(self, ui: UIAutomationAdapter, screen: ScreenCaptureProvider | None = None, max_actions: int = 5, max_input_length: int = 1000, allowed_applications: frozenset[str] = frozenset(), max_action_seconds: float = 10.0) -> None:
         self.ui = ui
         self.screen = screen
         self.max_actions = max_actions
         self.max_input_length = max_input_length
         self.allowed_applications = frozenset(item.lower() for item in allowed_applications)
+        self.max_action_seconds = max_action_seconds
         self._actions = 0
-        if max_actions <= 0 or max_input_length <= 0:
+        if max_actions <= 0 or max_input_length <= 0 or max_action_seconds <= 0:
             raise ValueError("Computer interaction limits must be positive")
 
     def active_window(self) -> dict[str, Any]:
@@ -53,7 +55,7 @@ class ComputerInteraction:
             raise ComputerInteractionError("UI element is disabled")
         if action not in {"invoke"}:
             raise ValueError("Unsupported UI action")
-        return self.ui.invoke(element, action)
+        return self._bounded_call(lambda: self.ui.invoke(element, action))
 
     def enter_text(self, identifier: str, text: str) -> dict[str, Any]:
         self._require_approved_active_application()
@@ -63,7 +65,17 @@ class ComputerInteraction:
         element = self.ui.find_element(identifier)
         if element is None or not element.enabled:
             raise ComputerInteractionError("Target UI element is unavailable")
-        return self.ui.enter_text(element, text)
+        return self._bounded_call(lambda: self.ui.enter_text(element, text))
+
+    def inspect_element(self, identifier: str) -> dict[str, Any]:
+        """Return bounded semantic metadata for an element in an approved app."""
+        self._require_approved_active_application()
+        if not isinstance(identifier, str) or not identifier.strip() or len(identifier) > 256:
+            raise ValueError("UI element identifier is invalid")
+        element = self.ui.find_element(identifier)
+        if element is None:
+            raise ComputerInteractionError("UI element was not found")
+        return {"identifier": element.identifier, "name": element.name, "control_type": element.control_type, "enabled": element.enabled, "bounds": element.bounds}
 
     def screenshot(self, max_bytes: int) -> dict[str, Any]:
         if self.screen is None:
@@ -75,7 +87,7 @@ class ComputerInteraction:
         self._count_action()
         normalized = self._approved_name(application)
         try:
-            return self.ui.activate_application(normalized)
+            return self._bounded_call(lambda: self.ui.activate_application(normalized))
         except AttributeError as error:
             raise ComputerInteractionError("Application switching adapter is unavailable") from error
 
@@ -99,3 +111,10 @@ class ComputerInteraction:
         if self._actions >= self.max_actions:
             raise ComputerInteractionError("UI action limit reached")
         self._actions += 1
+
+    def _bounded_call(self, action: Any) -> dict[str, Any]:
+        started = monotonic()
+        result = action()
+        if monotonic() - started > self.max_action_seconds:
+            raise ComputerInteractionError("UI action time limit exceeded")
+        return result
