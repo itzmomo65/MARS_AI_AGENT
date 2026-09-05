@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 from datetime import datetime, timezone, timedelta
+from time import sleep
 from typing import Any, Callable
 
 from mars.core.agent import MARSAgent
@@ -10,6 +11,7 @@ from mars.planning.validator import PlanValidator
 from mars.tasks.models import Task, TaskResult, TaskStatus, TaskStepResult
 from mars.tasks.store import SQLiteTaskStore
 from mars.tools.base import PermissionLevel, ToolStatus
+from mars.reliability import RetryPolicy, classify_failure
 
 
 ConfirmationHandler = Callable[[str, dict[str, Any]], bool]
@@ -23,6 +25,7 @@ class TaskLimits:
     max_confirmations: int = 5
     max_output_size: int = 16_384
     max_execution_seconds: float = 300.0
+    retry_backoff_seconds: float = 0.25
 
 
 class TaskManager:
@@ -34,7 +37,7 @@ class TaskManager:
         self.store = store
         if (self.limits.max_steps <= 0 or self.limits.max_tool_calls <= 0
                 or self.limits.max_retries < 0 or self.limits.max_confirmations < 0
-                or self.limits.max_output_size <= 0 or self.limits.max_execution_seconds <= 0):
+                or self.limits.max_output_size <= 0 or self.limits.max_execution_seconds <= 0 or self.limits.retry_backoff_seconds < 0):
             raise ValueError("Task limits must be positive (retries and confirmations may be zero)")
         # A process cannot safely continue a previously in-flight tool call.
         # Preserve its checkpoint and make an explicit, attended resume possible.
@@ -142,6 +145,11 @@ class TaskManager:
                 retryable = tool.permission_level == PermissionLevel.SAFE and result.status == ToolStatus.FAILURE
                 if attempts > self.limits.max_retries or not retryable:
                     return self._fail(task, result.error or "Task step failed")
+                delay = RetryPolicy(self.limits.max_retries, self.limits.retry_backoff_seconds).delay_for(attempts)
+                task.events.append(f"RETRY_SCHEDULED:{classify_failure(result.error).value}")
+                self._save(task)
+                if delay:
+                    sleep(delay)
         task.status = TaskStatus.COMPLETED
         task.completed_at = datetime.now(timezone.utc)
         task.events.append("TASK_COMPLETED")
@@ -153,6 +161,7 @@ class TaskManager:
         task.error = error
         task.completed_at = datetime.now(timezone.utc)
         task.events.append("STEP_FAILED")
+        task.events.append(f"FAILURE_CLASSIFIED:{classify_failure(error).value}")
         self._save(task)
         return self._result(task)
 

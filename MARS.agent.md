@@ -39,3 +39,9 @@ Workflows are persisted validated plans executed only through `TaskManager`.
 Scheduling is manual and bounded in this phase; it neither starts a hidden
 service nor approves confirmation-gated jobs. Scheduler and workflow state use
 the local task SQLite database and store bounded status/checkpoint metadata.
+
+## Phases 28–30: Background Runtime and Reliability
+
+`BackgroundService` is an opt-in foreground polling loop over `SchedulerService`. It has start, stop, tick, and bounded health information, but is not an installed Windows service and makes no startup persistence changes. A scheduler job receives a durable execution claim before it is run. A claim left running at recovery is marked for human review; MARS never repeats unknown, non-idempotent work automatically.
+
+Notifications are local bounded summaries only. They must never contain API keys, tokens, passwords, cookies, session data, raw audio, or screen content. The service sends no confirmation callback; waiting confirmation is persisted and surfaced for an attended caller. Retries remain limited to safe tool failures and use bounded exponential backoff. No telemetry, keylogging, background microphone, background screenshots, shell execution, privilege escalation, or hidden persistence is implemented.

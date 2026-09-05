@@ -399,3 +399,17 @@ python -m compileall -q mars tests
 ## Project direction
 
 MARS Core and the Windows-side agent will use Python. The future Android agent will use Kotlin. SQLite is the planned initial persistence layer, while REST/WebSocket boundaries remain future extension points. Future phases must be implemented one at a time and verified before proceeding.
+
+## Phases 28–30: Controlled Background Runtime and Laptop Testing
+
+MARS now includes an explicit, foreground background-service loop around the existing scheduler. It is not a Windows Service, does not add a startup entry, and never starts itself. Run one attended cycle with `python -m mars service tick`, inspect `python -m mars service health`, or run the controlled foreground loop with `python -m mars service start` and stop it with Ctrl+C.
+
+Due jobs are persistently claimed before execution. A job discovered as in-flight after an interruption becomes `recovery_required` rather than being replayed. Scheduled workflows still route through `TaskManager` and ToolRegistry. The service passes no confirmation handler, so confirmation, destructive, and privileged operations cannot be auto-approved.
+
+Notifications are local, bounded status summaries for reminders, completed or failed workflows, confirmation waits, and service errors. The default adapter is in-memory/local application delivery; no Windows-toast dependency is required. Notification text is bounded and rejects credential-like fields.
+
+### Laptop Testing Guide
+
+For the next month, use `python -m mars health`, `service health`, `task list`, `workflow list`, and `schedule list` before and after notable runs. Observe attended voice and false wake activations, response and memory usefulness, task/workflow/schedule reliability, notifications, browser and screen behavior, confirmation usability, resource use, crashes, slow responses, and failures. No telemetry is collected automatically.
+
+The React/Vite UI remains a loopback client: start the backend with `python -m mars desktop serve`, then run `npm run dev` from `desktop/frontend`; `python -m mars.desktop.launcher` opens the built local UI in the optional native WebView shell. Build a Windows test executable after `npm run build` with `python -m PyInstaller --noconfirm --clean --name MARS --windowed --add-data "desktop/frontend/dist;desktop/frontend/dist" --collect-all webview mars/desktop/launcher.py`. The API binds only to loopback and exposes no shell, arbitrary-file, or credential endpoints.

@@ -22,6 +22,8 @@ from mars.tasks import SQLiteTaskStore, TaskManager
 from mars.tasks.manager import TaskLimits
 from mars.workflows import SQLiteWorkflowStore, WorkflowDefinition, WorkflowExecutor
 from mars.scheduler import SQLiteSchedulerStore, SchedulerService
+from mars.service import BackgroundService
+from mars.notifications import NotificationManager
 from datetime import datetime, timezone
 from mars.voice import VoicePipelineError, create_voice_pipeline
 from mars.voice.cli import voice_status
@@ -128,6 +130,29 @@ def run_task_command(agent: MARSAgent, parts: list[str], settings: Settings) -> 
 def _workflow_executor(agent: MARSAgent, settings: Settings) -> WorkflowExecutor:
     tasks = TaskManager(agent, PlanValidator(agent.registry), TaskLimits(settings.task_max_steps, settings.task_max_tool_calls, settings.task_max_retries, settings.task_max_confirmations, settings.task_max_output_size, settings.task_max_execution_seconds), SQLiteTaskStore(settings.data_dir / "tasks.db"))
     return WorkflowExecutor(tasks, SQLiteWorkflowStore(settings.data_dir / "tasks.db"))
+
+
+def _background_service(agent: MARSAgent, settings: Settings) -> BackgroundService:
+    scheduler = SchedulerService(SQLiteSchedulerStore(settings.data_dir / "tasks.db"), _workflow_executor(agent, settings), max_jobs=settings.max_scheduled_jobs, max_executions_per_run=settings.max_scheduled_executions_per_interval)
+    return BackgroundService(scheduler, NotificationManager(history_limit=settings.notification_history_limit), poll_interval_seconds=settings.service_poll_interval_seconds)
+
+
+def run_service_command(agent: MARSAgent, parts: list[str], settings: Settings) -> int:
+    service = _background_service(agent, settings)
+    operation = parts[1] if len(parts) > 1 else "status"
+    if operation == "status":
+        print(json.dumps(service.health().as_dict(), indent=2)); return 0
+    if operation == "health":
+        print(json.dumps(service.health().as_dict(), indent=2)); return 0
+    if operation == "tick":
+        service.start(); print(json.dumps({"jobs": service.tick(), "health": service.health().as_dict()}, indent=2)); service.stop(); return 0
+    if operation == "start":
+        print("MARS service running in this foreground terminal; press Ctrl+C to stop.")
+        service.run_forever(); return 0
+    if operation == "stop":
+        # A separately launched process is never killed by a loose PID or shell command.
+        service.stop(); print("No persistent OS service is installed. Stop the foreground service with Ctrl+C."); return 0
+    print("Error: service operation must be status, health, tick, start, or stop"); return 2
 
 
 def run_workflow_command(agent: MARSAgent, parts: list[str], settings: Settings) -> int:
@@ -493,6 +518,8 @@ def main() -> int:
             return run_task_command(agent, args.command, settings)
         if args.command[0] == "workflow": return run_workflow_command(agent, args.command, settings)
         if args.command[0] == "schedule": return run_schedule_command(agent, args.command, settings)
+        if args.command[0] == "service": return run_service_command(agent, args.command, settings)
+        if args.command[0] in {"health", "status"}: return run_service_command(agent, ["service", "health"], settings)
         if args.command[0] in {"fs", "filesystem"}:
             return run_filesystem_command(
                 agent,

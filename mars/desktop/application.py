@@ -15,6 +15,10 @@ from mars.llm.manager import ProviderManager
 from mars.memory import SQLiteMemoryStore
 from mars.planning import LLMPlanner, PlanValidator
 from mars.tasks import SQLiteTaskStore, TaskAgent, TaskManager
+from mars.workflows import SQLiteWorkflowStore, WorkflowExecutor
+from mars.scheduler import SQLiteSchedulerStore, SchedulerService
+from mars.service import BackgroundService
+from mars.notifications import NotificationManager
 from mars.tasks.manager import TaskLimits
 from mars.tools.builtin import create_default_registry
 from mars.vision import MockVisionProvider, VisionLimits, VisionPermission, VisionService
@@ -26,14 +30,27 @@ from mars.windows.agent import WindowsLimits
 class MarsApplication:
     """Keeps the frontend outside MARS Core and denies implicit confirmation."""
 
-    def __init__(self, settings: Settings, agent: MARSAgent, providers: ProviderManager, tasks: TaskManager) -> None:
+    def __init__(self, settings: Settings, agent: MARSAgent, providers: ProviderManager, tasks: TaskManager, workflows: WorkflowExecutor | None = None, scheduler: SchedulerService | None = None, service: BackgroundService | None = None) -> None:
         self.settings = settings
         self.agent = agent
         self.providers = providers
         self.tasks = tasks
+        self.workflows, self.scheduler, self.service = workflows, scheduler, service
 
     def status(self) -> dict[str, Any]:
-        return {"llm": self.providers.status(), "voice": self.voice_status(), "tasks": len(self.tasks.list())}
+        return {"llm": self.providers.status(), "voice": self.voice_status(), "tasks": len(self.tasks.list()), "workflows": len(self.workflows.list()) if self.workflows else 0, "schedules": len(self.scheduler.list()) if self.scheduler else 0, "service": self.service.health().as_dict() if self.service else None}
+
+    def health(self) -> dict[str, Any]:
+        return self.status()
+
+    def list_workflows(self) -> list[dict[str, Any]]:
+        return [] if not self.workflows else [{"workflow_id": item.workflow_id, "name": item.definition.name, "status": item.status.value, "error": item.error} for item in self.workflows.list()]
+
+    def list_schedules(self) -> list[dict[str, Any]]:
+        return [] if not self.scheduler else self.scheduler.list()
+
+    def notifications(self) -> list[dict[str, object]]:
+        return [] if not self.service else self.service.notifications.list()
 
     def voice_status(self) -> dict[str, Any]:
         return {
@@ -103,5 +120,8 @@ def create_application(settings: Settings | None = None) -> MarsApplication:
     browser = BrowserService(MockBrowserProvider(), BrowserLimits(settings.max_browser_navigation, settings.max_browser_clicks, settings.max_browser_text_entries, max_extracted_text=settings.max_browser_extracted_text, max_operation_seconds=settings.browser_operation_timeout_seconds))
     memory = SQLiteMemoryStore(settings.data_dir / "mars.db")
     agent = MARSAgent(provider, create_default_registry(filesystem, windows, settings.allowed_applications, vision, browser), allowed_permissions=settings.allowed_permissions, memory_store=memory, context_assembler=ContextAssembler(MemoryRetriever(memory), ContextPolicy(settings.max_context_memories, settings.max_context_characters)))
-    tasks = TaskManager(agent, PlanValidator(agent.registry), TaskLimits(settings.task_max_steps, settings.task_max_tool_calls, settings.task_max_retries, settings.task_max_confirmations, settings.task_max_output_size, settings.task_max_execution_seconds), SQLiteTaskStore(settings.data_dir / "tasks.db"))
-    return MarsApplication(settings, agent, providers, tasks)
+    tasks = TaskManager(agent, PlanValidator(agent.registry), TaskLimits(settings.task_max_steps, settings.task_max_tool_calls, settings.task_max_retries, settings.task_max_confirmations, settings.task_max_output_size, settings.task_max_execution_seconds, settings.retry_backoff_seconds), SQLiteTaskStore(settings.data_dir / "tasks.db"))
+    workflows = WorkflowExecutor(tasks, SQLiteWorkflowStore(settings.data_dir / "tasks.db"))
+    scheduler = SchedulerService(SQLiteSchedulerStore(settings.data_dir / "tasks.db"), workflows, max_jobs=settings.max_scheduled_jobs, max_executions_per_run=settings.max_scheduled_executions_per_interval)
+    service = BackgroundService(scheduler, NotificationManager(history_limit=settings.notification_history_limit), poll_interval_seconds=settings.service_poll_interval_seconds)
+    return MarsApplication(settings, agent, providers, tasks, workflows, scheduler, service)

@@ -14,9 +14,11 @@ dependencies = []
 # All voice packages are optional.  The core remains offline and installable
 # without microphone, STT, or TTS support.
 voice = ["sounddevice>=0.4", "faster-whisper>=1.0", "pyttsx3>=2.90"]
+desktop = ["pywebview>=6.2"]
 
 [project.scripts]
 mars = "mars.cli:main"
+mars-desktop = "mars.desktop.launcher:main"
 
 [tool.setuptools.packages.find]
 include = ["mars*"]

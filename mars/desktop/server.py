@@ -2,6 +2,8 @@
 
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+from pathlib import Path
+import sys
 from typing import Any
 
 from mars.desktop.application import MarsApplication, create_application
@@ -38,9 +40,24 @@ class _Handler(BaseHTTPRequestHandler):
             elif self.path == "/api/llm/status": self._send(200, self.application.providers.status())
             elif self.path == "/api/voice/status": self._send(200, self.application.voice_status())
             elif self.path == "/api/tasks": self._send(200, self.application.list_tasks())
+            elif self.path == "/api/health": self._send(200, self.application.health())
+            elif self.path == "/api/workflows": self._send(200, self.application.list_workflows())
+            elif self.path == "/api/schedules": self._send(200, self.application.list_schedules())
+            elif self.path == "/api/notifications": self._send(200, self.application.notifications())
+            elif self.path == "/" or self.path == "/index.html": self._static("index.html")
+            elif self.path.startswith("/assets/"): self._static(self.path.lstrip("/"))
             else: self._send(404, {"error": "Not found"})
         except Exception as error:
             self._send(400, {"error": str(error)})
+
+    def _static(self, relative: str) -> None:
+        bundle_root = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[2]))
+        root = bundle_root / "desktop" / "frontend" / "dist"
+        candidate = (root / relative).resolve()
+        if root not in candidate.parents or not candidate.is_file():
+            self._send(404, {"error": "Desktop asset not found"}); return
+        content_type = "text/html; charset=utf-8" if candidate.suffix == ".html" else ("text/css; charset=utf-8" if candidate.suffix == ".css" else "application/javascript; charset=utf-8")
+        encoded = candidate.read_bytes(); self.send_response(200); self.send_header("Content-Type", content_type); self.send_header("Content-Length", str(len(encoded))); self.end_headers(); self.wfile.write(encoded)
 
     def do_POST(self) -> None:
         try:
@@ -65,8 +82,12 @@ class _Handler(BaseHTTPRequestHandler):
             self._send(400, {"error": str(error)})
 
 
-def serve(application: MarsApplication | None = None, *, host: str = "127.0.0.1", port: int = 8765) -> None:
+def create_server(application: MarsApplication | None = None, *, host: str = "127.0.0.1", port: int = 8765) -> ThreadingHTTPServer:
     if host not in {"127.0.0.1", "localhost", "::1"}:
         raise ValueError("Desktop API must bind to a loopback address")
     handler = type("MarsDesktopHandler", (_Handler,), {"application": application or create_application()})
-    ThreadingHTTPServer((host, port), handler).serve_forever()
+    return ThreadingHTTPServer((host, port), handler)
+
+
+def serve(application: MarsApplication | None = None, *, host: str = "127.0.0.1", port: int = 8765) -> None:
+    create_server(application, host=host, port=port).serve_forever()

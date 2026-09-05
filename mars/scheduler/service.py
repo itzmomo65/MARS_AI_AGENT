@@ -6,7 +6,7 @@ from mars.workflows import WorkflowExecutor
 from mars.scheduler.store import SQLiteSchedulerStore
 
 class ScheduleKind(StrEnum): REMINDER="reminder"; WORKFLOW="workflow"
-class ScheduleStatus(StrEnum): SCHEDULED="scheduled"; DISABLED="disabled"; WAITING_FOR_CONFIRMATION="waiting_for_confirmation"; COMPLETED="completed"; CANCELLED="cancelled"; MISSED="missed"; FAILED="failed"
+class ScheduleStatus(StrEnum): SCHEDULED="scheduled"; RUNNING="running"; DISABLED="disabled"; WAITING_FOR_CONFIRMATION="waiting_for_confirmation"; COMPLETED="completed"; CANCELLED="cancelled"; MISSED="missed"; FAILED="failed"; RECOVERY_REQUIRED="recovery_required"
 
 class SchedulerService:
     """Manual, bounded due-job runner. It never starts a background thread."""
@@ -40,22 +40,35 @@ class SchedulerService:
         for job in self.list():
             if len(completed)>=self.max_executions_per_run: break
             if job["status"] != ScheduleStatus.SCHEDULED.value or datetime.fromisoformat(job["due_at"]) > now: continue
+            # Claim before executing. A restart never turns this unknown
+            # in-flight operation back into an automatically runnable job.
+            job["status"] = ScheduleStatus.RUNNING.value
+            job["execution_id"] = str(uuid4())
+            job["history"].append({"at": now.isoformat(), "event": "EXECUTION_CLAIMED", "execution_id": job["execution_id"]})
+            self.store.save(job)
             self._run(job, now, confirmation); completed.append(job)
         return completed
     def recover(self, now: datetime | None = None) -> list[dict]:
         """Mark overdue one-time jobs missed; never replay an unattended backlog."""
         now=(now or datetime.now(timezone.utc)).astimezone(timezone.utc); recovered=[]
         for job in self.list():
+            if job["status"] == ScheduleStatus.RUNNING.value:
+                job["status"] = ScheduleStatus.RECOVERY_REQUIRED.value
+                job["history"].append({"at":now.isoformat(),"event":"RUNNING_ON_RECOVERY_REVIEW_REQUIRED"}); self.store.save(job); recovered.append(job)
+                continue
             if job["status"] == ScheduleStatus.SCHEDULED.value and job["recurrence"] == "once" and datetime.fromisoformat(job["due_at"]) < now:
                 job["status"] = ScheduleStatus.MISSED.value; job["history"].append({"at":now.isoformat(),"event":"MISSED_ON_RECOVERY"}); self.store.save(job); recovered.append(job)
         return recovered
     def _run(self, job: dict, now: datetime, confirmation) -> None:
         if job["kind"] == ScheduleKind.REMINDER.value: job["history"].append({"at":now.isoformat(),"event":"REMINDER_DUE"}); self._finish(job, now); return
-        run=self.workflows.start(job["payload"]["workflow_id"], confirmation)  # type: ignore[union-attr]
-        job["history"].append({"at":now.isoformat(),"event":run.status.value,"workflow_id":run.workflow_id})
-        job["status"] = ScheduleStatus.WAITING_FOR_CONFIRMATION.value if run.status.value=="waiting_for_confirmation" else (ScheduleStatus.FAILED.value if run.status.value=="failed" else ScheduleStatus.COMPLETED.value)
-        if job["status"] == ScheduleStatus.COMPLETED.value: self._finish(job, now)
-        else: self.store.save(job)
+        try:
+            run=self.workflows.start(job["payload"]["workflow_id"], confirmation)  # type: ignore[union-attr]
+            job["history"].append({"at":now.isoformat(),"event":run.status.value,"workflow_id":run.workflow_id})
+            job["status"] = ScheduleStatus.WAITING_FOR_CONFIRMATION.value if run.status.value=="waiting_for_confirmation" else (ScheduleStatus.FAILED.value if run.status.value=="failed" else ScheduleStatus.COMPLETED.value)
+            if job["status"] == ScheduleStatus.COMPLETED.value: self._finish(job, now)
+            else: self.store.save(job)
+        except Exception as error:
+            job["status"] = ScheduleStatus.FAILED.value; job["history"].append({"at": now.isoformat(), "event": "SCHEDULER_EXECUTION_FAILED", "error": str(error)[:500]}); self.store.save(job)
     def _finish(self, job: dict, now: datetime) -> None:
         recurrence=job["recurrence"]
         if recurrence == "once": job["status"] = ScheduleStatus.COMPLETED.value

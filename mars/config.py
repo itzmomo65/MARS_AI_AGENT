@@ -71,6 +71,10 @@ class Settings:
     task_max_confirmations: int = 5
     task_max_output_size: int = 16_384
     task_max_execution_seconds: float = 300.0
+    retry_backoff_seconds: float = 0.25
+    recovery_timeout_seconds: float = 60.0
+    service_poll_interval_seconds: float = 30.0
+    notification_history_limit: int = 100
     max_scheduled_jobs: int = 100
     max_scheduled_executions_per_interval: int = 10
     allowed_permissions: frozenset[PermissionLevel] = frozenset({PermissionLevel.SAFE})
@@ -154,10 +158,14 @@ class Settings:
             max_context_characters=int(os.getenv("MARS_MAX_CONTEXT_CHARACTERS", "8000")),
             task_max_steps=int(os.getenv("MARS_TASK_MAX_STEPS", "20")),
             task_max_tool_calls=int(os.getenv("MARS_TASK_MAX_TOOL_CALLS", "30")),
-            task_max_retries=int(os.getenv("MARS_TASK_MAX_RETRIES", "2")),
+            task_max_retries=int(os.getenv("MARS_MAX_RETRIES", os.getenv("MARS_TASK_MAX_RETRIES", "2"))),
             task_max_confirmations=int(os.getenv("MARS_TASK_MAX_CONFIRMATIONS", "5")),
             task_max_output_size=int(os.getenv("MARS_TASK_MAX_OUTPUT_SIZE", "16384")),
-            task_max_execution_seconds=float(os.getenv("MARS_TASK_MAX_EXECUTION_SECONDS", "300")),
+            task_max_execution_seconds=float(os.getenv("MARS_EXECUTION_TIMEOUT", os.getenv("MARS_TASK_MAX_EXECUTION_SECONDS", "300"))),
+            retry_backoff_seconds=float(os.getenv("MARS_RETRY_BACKOFF", "0.25")),
+            recovery_timeout_seconds=float(os.getenv("MARS_RECOVERY_TIMEOUT", "60")),
+            service_poll_interval_seconds=float(os.getenv("MARS_SERVICE_POLL_INTERVAL", "30")),
+            notification_history_limit=int(os.getenv("MARS_NOTIFICATION_HISTORY_LIMIT", "100")),
             max_scheduled_jobs=int(os.getenv("MARS_MAX_SCHEDULED_JOBS", "100")),
             max_scheduled_executions_per_interval=int(os.getenv("MARS_MAX_SCHEDULED_EXECUTIONS_PER_INTERVAL", "10")),
             allowed_permissions=permissions,
