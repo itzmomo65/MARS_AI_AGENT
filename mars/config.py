@@ -34,6 +34,16 @@ class Settings:
     tts_provider: str = "mock_tts"
     tts_voice: str = "default"
     speech_timeout: float = 10.0
+    vision_enabled: bool = False
+    max_image_bytes: int = 5_000_000
+    max_image_width: int = 4096
+    max_image_height: int = 4096
+    max_browser_navigation: int = 10
+    max_browser_clicks: int = 10
+    max_browser_text_entries: int = 10
+    max_browser_extracted_text: int = 20_000
+    max_context_memories: int = 5
+    max_context_characters: int = 8_000
     allowed_permissions: frozenset[PermissionLevel] = frozenset({PermissionLevel.SAFE})
 
     @classmethod
@@ -85,5 +95,15 @@ class Settings:
             tts_provider=os.getenv("MARS_TTS_PROVIDER", "mock_tts"),
             tts_voice=os.getenv("MARS_TTS_VOICE", "default"),
             speech_timeout=float(os.getenv("MARS_SPEECH_TIMEOUT", "10")),
+            vision_enabled=os.getenv("MARS_VISION_ENABLED", "false").lower() in {"1", "true", "yes"},
+            max_image_bytes=int(os.getenv("MARS_MAX_IMAGE_BYTES", "5000000")),
+            max_image_width=int(os.getenv("MARS_MAX_IMAGE_WIDTH", "4096")),
+            max_image_height=int(os.getenv("MARS_MAX_IMAGE_HEIGHT", "4096")),
+            max_browser_navigation=int(os.getenv("MARS_MAX_BROWSER_NAVIGATION", "10")),
+            max_browser_clicks=int(os.getenv("MARS_MAX_BROWSER_CLICKS", "10")),
+            max_browser_text_entries=int(os.getenv("MARS_MAX_BROWSER_TEXT_ENTRIES", "10")),
+            max_browser_extracted_text=int(os.getenv("MARS_MAX_BROWSER_EXTRACTED_TEXT", "20000")),
+            max_context_memories=int(os.getenv("MARS_MAX_CONTEXT_MEMORIES", "5")),
+            max_context_characters=int(os.getenv("MARS_MAX_CONTEXT_CHARACTERS", "8000")),
             allowed_permissions=permissions,
         )

@@ -4,6 +4,7 @@ import logging
 from uuid import uuid4
 
 from mars.core.conversation import ConversationContext
+from mars.context.assembler import ContextAssembler
 from mars.llm.provider import LLMProvider
 from mars.memory.models import Importance, MemoryCategory, MemoryRecord
 from mars.memory.store import MemoryStore
@@ -23,6 +24,7 @@ class MARSAgent:
         allow_privileged: bool = False,
         memory_store: MemoryStore | None = None,
         conversation: ConversationContext | None = None,
+        context_assembler: ContextAssembler | None = None,
     ) -> None:
         self.provider = provider
         self.registry = registry or ToolRegistry()
@@ -34,6 +36,7 @@ class MARSAgent:
         self.allow_privileged = allow_privileged
         self.memory_store = memory_store
         self.conversation = conversation or ConversationContext()
+        self.context_assembler = context_assembler
 
     def chat(self, prompt: str) -> ChatResponse:
         if not prompt.strip():
@@ -43,6 +46,14 @@ class MARSAgent:
             prompt,
             available_tools=tuple(self.registry.discover()),
         )
+        if self.context_assembler is not None:
+            context_items = self.context_assembler.assemble(prompt, self.conversation.messages)
+            request = ChatRequest(
+                messages=request.messages,
+                system_prompt=request.system_prompt,
+                available_tools=request.available_tools,
+                metadata={"context_items": [item.as_dict() for item in context_items]},
+            )
         response = self.provider.generate(request)
         self.conversation.add_response(response.message)
         return response

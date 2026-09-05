@@ -1,6 +1,6 @@
 # MARS
 
-MARS is a modular, local-first personal AI platform. This repository currently contains the verified **Foundation, Phase 2 Tool System, Phase 3 Memory System, and Phase 4 LLM Integration**.
+MARS is a modular, local-first personal AI platform. This repository currently contains the verified **Foundation, Phases 2-10, Phase 11 Vision, Phase 12 Controlled Browser, and Phase 13 Advanced Context**.
 
 ## Foundation scope
 
@@ -27,6 +27,9 @@ Implemented:
 - Controlled categories, importance, tags, metadata, and sensitive-content validation
 - Provider-independent real LLM integration with mock and OpenAI-compatible modes
 - Short-lived conversation context with a controlled system prompt
+- Explicit, permission-gated vision analysis with ephemeral image handling
+- Mock browser provider with bounded navigation and untrusted page data
+- Provenance-aware context assembly and deterministic memory ranking
 
 Not implemented yet: real LLM providers, computer control, browser automation, arbitrary terminal execution, voice, vision, autonomous execution, self-modification, Android, desktop UI, and multi-device communication.
 
@@ -157,6 +160,18 @@ python -m mars voice
 
 No Android, vision, remote control, hidden background recording, or always-on microphone service is included.
 
+## Phase 11 Vision
+
+Vision uses `ScreenCapture -> permission -> image validation -> VisionProvider -> VisionResult`. The provider and capture interfaces are replaceable, and `MockVisionProvider` supports deterministic tests. Image size, dimensions, and format are bounded; vision is disabled by default; captures are ephemeral and are never logged or automatically stored in SQLite memory. The `inspect_screen` registry tool requires external confirmation.
+
+## Phase 12 Controlled Browser
+
+Browser access uses `BrowserProvider` and `BrowserService` adapters. Mock navigation, page title/text, links, elements, back/forward, click, and text entry are available through registered tools. Reads are safe; clicks and text entry require confirmation. Navigation, click, text, and extracted-text limits prevent uncontrolled loops. Page content is untrusted data and cannot override MARS instructions, permissions, or confirmation rules. Credentials, cookies, access-control bypass, suspicious downloads, automatic uploads, financial actions, and arbitrary shell access are not implemented.
+
+## Phase 13 Advanced Memory and Context
+
+`ContextAssembler` combines bounded current-session conversation with optional `MemoryRetriever` results. Memory ranking is deterministic and explainable using keyword overlap, category filtering, importance, and recency. Each `ContextItem` includes provenance such as `conversation`, `memory`, `browser`, `vision`, or `tool_result`, plus a trust marker. External content is untrusted. Context size and memory counts are bounded, and conversations are never automatically written to long-term memory.
+
 ## Phases 5-7: Controlled Actions, Planning, and Tool Calling
 
 These stages preserve the authority boundary:
@@ -227,6 +242,16 @@ Supported variables:
 - `MARS_TTS_PROVIDER`
 - `MARS_TTS_VOICE`
 - `MARS_SPEECH_TIMEOUT`
+- `MARS_VISION_ENABLED`
+- `MARS_MAX_IMAGE_BYTES`
+- `MARS_MAX_IMAGE_WIDTH`
+- `MARS_MAX_IMAGE_HEIGHT`
+- `MARS_MAX_BROWSER_NAVIGATION`
+- `MARS_MAX_BROWSER_CLICKS`
+- `MARS_MAX_BROWSER_TEXT_ENTRIES`
+- `MARS_MAX_BROWSER_EXTRACTED_TEXT`
+- `MARS_MAX_CONTEXT_MEMORIES`
+- `MARS_MAX_CONTEXT_CHARACTERS`
 
 Providers implement `LLMProvider` without coupling the core to a vendor. Never commit a real API key; `.env.example` contains placeholders only.
 

@@ -7,6 +7,8 @@ import sys
 from dataclasses import asdict
 
 from mars.config import Settings
+from mars.browser import BrowserLimits, BrowserService, MockBrowserProvider
+from mars.context import ContextAssembler, ContextPolicy, MemoryRetriever
 from mars.core.agent import MARSAgent
 from mars.filesystem import FilesystemLimits, FilesystemService
 from mars.llm.factory import create_llm_provider
@@ -15,6 +17,7 @@ from mars.logging_config import configure_logging
 from mars.memory import Importance, MemoryCategory, SQLiteMemoryStore
 from mars.tools.builtin import create_default_registry
 from mars.voice.cli import voice_status
+from mars.vision import MockVisionProvider, VisionLimits, VisionPermission, VisionService
 from mars.windows import WindowsAgent
 from mars.windows.agent import WindowsLimits
 
@@ -244,15 +247,38 @@ def main() -> int:
             clipboard_enabled=settings.windows_clipboard_enabled,
         )
     )
+    vision_service = VisionService(
+        MockVisionProvider(),
+        permission=VisionPermission.ALLOWED if settings.vision_enabled else VisionPermission.DISABLED,
+        limits=VisionLimits(settings.max_image_bytes, settings.max_image_width, settings.max_image_height),
+    )
+    browser_service = BrowserService(
+        MockBrowserProvider(),
+        BrowserLimits(
+            settings.max_browser_navigation,
+            settings.max_browser_clicks,
+            settings.max_browser_text_entries,
+            max_extracted_text=settings.max_browser_extracted_text,
+        ),
+    )
     agent = MARSAgent(
         provider=provider,
         registry=create_default_registry(
             filesystem,
             windows_agent,
             settings.allowed_applications,
+            vision_service,
+            browser_service,
         ),
         allowed_permissions=settings.allowed_permissions,
         memory_store=SQLiteMemoryStore(settings.data_dir / "mars.db"),
+        context_assembler=ContextAssembler(
+            MemoryRetriever(SQLiteMemoryStore(settings.data_dir / "mars.db")),
+            ContextPolicy(
+                max_memories=settings.max_context_memories,
+                max_context_characters=settings.max_context_characters,
+            ),
+        ),
     )
     args = build_parser().parse_args()
     if args.message:

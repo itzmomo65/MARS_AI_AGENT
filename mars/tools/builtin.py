@@ -1,5 +1,7 @@
 """Harmless demonstration tools for Phase 2."""
 
+from __future__ import annotations
+
 import ast
 from datetime import datetime
 import operator
@@ -113,6 +115,8 @@ def create_default_registry(
     filesystem_service: FilesystemService | None = None,
     windows_agent: WindowsAgent | None = None,
     allowed_applications: frozenset[str] = frozenset(),
+    vision_service: VisionService | None = None,
+    browser_service: BrowserService | None = None,
 ) -> ToolRegistry:
     registry = ToolRegistry()
     for tool in (EchoTool(), CalculatorTool(), TimeTool(), SystemInfoTool()):
@@ -123,6 +127,12 @@ def create_default_registry(
         register_windows_tools(registry, windows_agent)
     if allowed_applications:
         registry.register(LaunchApplicationTool(allowed_applications))
+    if vision_service is not None:
+        from mars.vision.tools import register_vision_tools
+        register_vision_tools(registry, vision_service)
+    if browser_service is not None:
+        from mars.browser.tools import register_browser_tools
+        register_browser_tools(registry, browser_service)
     return registry
 
 
