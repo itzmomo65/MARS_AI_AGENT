@@ -239,6 +239,21 @@ tool confirmation.
 
 ## Phase 22: Windows Application Control
 
+## Phases 26–27: Workflows and Scheduling
+
+`WorkflowExecutor` persists named, validated plans in the existing local task
+database and delegates execution entirely to `TaskManager`. A workflow cannot
+grant permissions or approve confirmation; checkpoints and status are retained
+without raw tool output. Use `python -m mars workflow demo`, `workflow list`,
+and `workflow status <id>`.
+
+`SchedulerService` is persistent but deliberately manual in this phase: no
+background thread or hidden service is started. It supports timezone-aware
+one-time, daily, weekly, and weekday reminders or workflow runs via
+`python -m mars schedule demo`, `schedule list`, and `schedule run-due`.
+Due workflows requiring confirmation enter a waiting state; they are never
+approved by the scheduler. Missed/backlog execution is capped per manual run.
+
 Windows application control is local, adapter-based, and allowlist-only.
 Launching, switching applications, invoking UI controls, and entering text are
 confirmation-gated registry tools. UI input checks the active application's

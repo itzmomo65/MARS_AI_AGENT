@@ -20,6 +20,9 @@ from mars.tools.builtin import create_default_registry
 from mars.planning import Plan, PlanStep, PlanValidator
 from mars.tasks import SQLiteTaskStore, TaskManager
 from mars.tasks.manager import TaskLimits
+from mars.workflows import SQLiteWorkflowStore, WorkflowDefinition, WorkflowExecutor
+from mars.scheduler import SQLiteSchedulerStore, SchedulerService
+from datetime import datetime, timezone
 from mars.voice import VoicePipelineError, create_voice_pipeline
 from mars.voice.cli import voice_status
 from mars.vision import MockVisionProvider, VisionLimits, VisionPermission, VisionService
@@ -120,6 +123,33 @@ def run_task_command(agent: MARSAgent, parts: list[str], settings: Settings) -> 
         return 0
     print(f"Error: unknown task operation: {parts[1]}")
     return 2
+
+
+def _workflow_executor(agent: MARSAgent, settings: Settings) -> WorkflowExecutor:
+    tasks = TaskManager(agent, PlanValidator(agent.registry), TaskLimits(settings.task_max_steps, settings.task_max_tool_calls, settings.task_max_retries, settings.task_max_confirmations, settings.task_max_output_size, settings.task_max_execution_seconds), SQLiteTaskStore(settings.data_dir / "tasks.db"))
+    return WorkflowExecutor(tasks, SQLiteWorkflowStore(settings.data_dir / "tasks.db"))
+
+
+def run_workflow_command(agent: MARSAgent, parts: list[str], settings: Settings) -> int:
+    executor = _workflow_executor(agent, settings)
+    operation = parts[1] if len(parts) > 1 else "list"
+    if operation == "list": print(json.dumps([{"workflow_id": item.workflow_id, "name": item.definition.name, "status": item.status.value} for item in executor.list()], indent=2)); return 0
+    if operation == "status" and len(parts) > 2:
+        run=executor.get(parts[2]); print(json.dumps({"workflow_id":run.workflow_id,"status":run.status.value,"checkpoints":run.checkpoints,"error":run.error}, indent=2)); return 0
+    if operation == "demo":
+        run=executor.create(WorkflowDefinition("Deterministic workflow demo", "Safe mock workflow", Plan((PlanStep("one", "echo", {"message":"workflow started"}), PlanStep("two", "calculator", {"expression":"2 + 3"}, depends_on=("one",)))))); run=executor.start(run.workflow_id); print(json.dumps({"workflow_id":run.workflow_id,"status":run.status.value},indent=2)); return 0
+    print("Error: workflow operation must be list, status, or demo"); return 2
+
+
+def run_schedule_command(agent: MARSAgent, parts: list[str], settings: Settings) -> int:
+    scheduler=SchedulerService(SQLiteSchedulerStore(settings.data_dir / "tasks.db"), _workflow_executor(agent, settings), max_jobs=settings.max_scheduled_jobs, max_executions_per_run=settings.max_scheduled_executions_per_interval)
+    operation=parts[1] if len(parts)>1 else "list"
+    if operation == "list": print(json.dumps(scheduler.list(), indent=2)); return 0
+    if operation == "run-due": print(json.dumps(scheduler.run_due(), indent=2)); return 0
+    if operation == "demo":
+        job=scheduler.schedule_reminder("Deterministic scheduler demo", datetime.now(timezone.utc)); print(json.dumps(scheduler.run_due(), indent=2)); return 0
+    if operation == "cancel" and len(parts)>2: print(json.dumps(scheduler.cancel(parts[2]),indent=2)); return 0
+    print("Error: schedule operation must be list, run-due, demo, or cancel"); return 2
 
 
 def _task_summary(task: object) -> dict[str, object]:
@@ -461,6 +491,8 @@ def main() -> int:
             )
         if args.command[0] == "task":
             return run_task_command(agent, args.command, settings)
+        if args.command[0] == "workflow": return run_workflow_command(agent, args.command, settings)
+        if args.command[0] == "schedule": return run_schedule_command(agent, args.command, settings)
         if args.command[0] in {"fs", "filesystem"}:
             return run_filesystem_command(
                 agent,

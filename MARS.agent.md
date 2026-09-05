@@ -34,3 +34,8 @@ Voice, screen understanding, and browser sessions follow the same policy path.
 Voice has no background listener; screen captures are explicit and ephemeral;
 webpage output is untrusted. None of these components can directly invoke a
 Windows action or bypass ToolRegistry confirmation.
+
+Workflows are persisted validated plans executed only through `TaskManager`.
+Scheduling is manual and bounded in this phase; it neither starts a hidden
+service nor approves confirmation-gated jobs. Scheduler and workflow state use
+the local task SQLite database and store bounded status/checkpoint metadata.
