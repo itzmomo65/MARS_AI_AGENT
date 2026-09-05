@@ -16,6 +16,9 @@ from mars.llm.provider import LLMProviderError
 from mars.logging_config import configure_logging
 from mars.memory import Importance, MemoryCategory, SQLiteMemoryStore
 from mars.tools.builtin import create_default_registry
+from mars.planning import Plan, PlanStep, PlanValidator
+from mars.tasks import TaskManager
+from mars.tasks.manager import TaskLimits
 from mars.voice.cli import voice_status
 from mars.vision import MockVisionProvider, VisionLimits, VisionPermission, VisionService
 from mars.windows import WindowsAgent
@@ -69,6 +72,36 @@ def run_tool_command(agent: MARSAgent, parts: list[str]) -> int:
     result = agent.execute_tool(name, arguments)
     print(json.dumps(result.as_dict(), indent=2, default=str))
     return 0 if result.success else 2
+
+
+def run_task_command(agent: MARSAgent, parts: list[str], settings: Settings) -> int:
+    if len(parts) < 2:
+        print("Error: missing task operation")
+        return 2
+    manager = TaskManager(
+        agent,
+        PlanValidator(agent.registry),
+        TaskLimits(
+            max_steps=settings.task_max_steps,
+            max_tool_calls=settings.task_max_tool_calls,
+            max_retries=settings.task_max_retries,
+            max_confirmations=settings.task_max_confirmations,
+            max_output_size=settings.task_max_output_size,
+        ),
+    )
+    if parts[1] == "demo":
+        task = manager.create(
+            "Deterministic MARS task demo",
+            Plan((
+                PlanStep("one", "echo", {"message": "task started"}),
+                PlanStep("two", "calculator", {"expression": "2 + 2"}, depends_on=("one",)),
+            )),
+        )
+        result = manager.start(task.task_id)
+        print(json.dumps({"task_id": result.task_id, "status": result.status.value, "steps": len(result.step_results)}, indent=2))
+        return 0
+    print(f"Error: unknown task operation: {parts[1]}")
+    return 2
 
 
 def run_filesystem_command(
@@ -304,6 +337,8 @@ def main() -> int:
                 importance=args.importance,
                 tags=args.tag,
             )
+        if args.command[0] == "task":
+            return run_task_command(agent, args.command, settings)
         if args.command[0] in {"fs", "filesystem"}:
             return run_filesystem_command(
                 agent,

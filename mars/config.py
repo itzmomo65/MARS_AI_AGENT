@@ -44,6 +44,11 @@ class Settings:
     max_browser_extracted_text: int = 20_000
     max_context_memories: int = 5
     max_context_characters: int = 8_000
+    task_max_steps: int = 20
+    task_max_tool_calls: int = 30
+    task_max_retries: int = 2
+    task_max_confirmations: int = 5
+    task_max_output_size: int = 16_384
     allowed_permissions: frozenset[PermissionLevel] = frozenset({PermissionLevel.SAFE})
 
     @classmethod
@@ -105,5 +110,10 @@ class Settings:
             max_browser_extracted_text=int(os.getenv("MARS_MAX_BROWSER_EXTRACTED_TEXT", "20000")),
             max_context_memories=int(os.getenv("MARS_MAX_CONTEXT_MEMORIES", "5")),
             max_context_characters=int(os.getenv("MARS_MAX_CONTEXT_CHARACTERS", "8000")),
+            task_max_steps=int(os.getenv("MARS_TASK_MAX_STEPS", "20")),
+            task_max_tool_calls=int(os.getenv("MARS_TASK_MAX_TOOL_CALLS", "30")),
+            task_max_retries=int(os.getenv("MARS_TASK_MAX_RETRIES", "2")),
+            task_max_confirmations=int(os.getenv("MARS_TASK_MAX_CONFIRMATIONS", "5")),
+            task_max_output_size=int(os.getenv("MARS_TASK_MAX_OUTPUT_SIZE", "16384")),
             allowed_permissions=permissions,
         )

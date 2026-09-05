@@ -1,6 +1,6 @@
 # MARS
 
-MARS is a modular, local-first personal AI platform. This repository currently contains the verified **Foundation, Phases 2-10, Phase 11 Vision, Phase 12 Controlled Browser, and Phase 13 Advanced Context**.
+MARS is a modular, local-first personal AI platform. This repository currently contains the verified **Foundation, Phases 2-13, Phase 14 Real Vision, Phase 15 Optional Real Browser, and Phase 16 Task Engine**.
 
 ## Foundation scope
 
@@ -30,6 +30,9 @@ Implemented:
 - Explicit, permission-gated vision analysis with ephemeral image handling
 - Mock browser provider with bounded navigation and untrusted page data
 - Provenance-aware context assembly and deterministic memory ranking
+- Optional Windows screen capture and OpenAI-compatible vision adapter
+- Optional Playwright browser adapter with mock fallback
+- Bounded task/workflow manager with checkpoints and confirmation states
 
 Not implemented yet: real LLM providers, computer control, browser automation, arbitrary terminal execution, voice, vision, autonomous execution, self-modification, Android, desktop UI, and multi-device communication.
 
@@ -80,6 +83,20 @@ python -m mars tool system-info
 ```
 
 The CLI has no arbitrary shell, PowerShell, filesystem, browser, or process-execution command.
+
+## Phases 14-16: Real Vision, Browser, and Tasks
+
+`WindowsScreenCapture` is an explicit one-shot optional adapter using Pillow when installed. `OpenAICompatibleVisionProvider` accepts an image and prompt behind `VisionProvider`; mock mode remains the default and missing runtime/configuration errors are isolated. Vision stays permission-gated, bounded, ephemeral, and never authorizes computer actions.
+
+`PlaywrightBrowserProvider` is an optional adapter behind `BrowserProvider`. It supports controlled navigation, title/text/link/element inspection, back/forward, click, text entry, and close. Playwright is not required for tests or mock mode. Browser reads are safe; mutations remain confirmation-required and bounded. Web content is untrusted data.
+
+`TaskManager` executes validated `Plan` steps sequentially through `MARSAgent.execute_tool`. Tasks track status, step results, checkpoints, events, retries, limits, cancellation, and external confirmation waits. They do not automatically write long-term memory, store screenshots, or contain credentials.
+
+Run the deterministic task demo:
+
+```powershell
+python -m mars task demo
+```
 
 ## Phase 3 Memory System
 
@@ -252,6 +269,11 @@ Supported variables:
 - `MARS_MAX_BROWSER_EXTRACTED_TEXT`
 - `MARS_MAX_CONTEXT_MEMORIES`
 - `MARS_MAX_CONTEXT_CHARACTERS`
+- `MARS_TASK_MAX_STEPS`
+- `MARS_TASK_MAX_TOOL_CALLS`
+- `MARS_TASK_MAX_RETRIES`
+- `MARS_TASK_MAX_CONFIRMATIONS`
+- `MARS_TASK_MAX_OUTPUT_SIZE`
 
 Providers implement `LLMProvider` without coupling the core to a vendor. Never commit a real API key; `.env.example` contains placeholders only.
 
