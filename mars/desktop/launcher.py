@@ -27,6 +27,10 @@ def main(argv: list[str] | None = None) -> int:
             print("MARS desktop smoke test passed")
             return 0
         try:
+            # pywebview's Windows host dynamically imports ``clr``. Import it
+            # here as well so frozen builds include pythonnet's extension and
+            # its packaging hooks collect the required runtime assets.
+            import clr  # type: ignore[import-not-found]
             import webview  # optional: Windows WebView host, never loaded for CLI/API use
         except ImportError:
             webbrowser.open(url)
