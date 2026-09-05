@@ -1,0 +1,89 @@
+"""Environment-backed MARS configuration."""
+
+from dataclasses import dataclass
+import os
+from pathlib import Path
+
+from mars.tools.base import PermissionLevel
+
+
+@dataclass(frozen=True)
+class Settings:
+    app_name: str = "MARS"
+    llm_provider: str = "mock"
+    llm_model: str = "mock-v1"
+    llm_base_url: str | None = None
+    llm_api_key: str | None = None
+    llm_timeout: float = 30.0
+    llm_temperature: float = 0.2
+    llm_require_api_key: bool = False
+    log_level: str = "INFO"
+    data_dir: Path = Path("data")
+    allowed_roots: tuple[Path, ...] = (Path("data"),)
+    max_file_read_size: int = 1_048_576
+    max_file_write_size: int = 1_048_576
+    max_directory_entries: int = 100
+    max_tool_calls: int = 5
+    max_execution_rounds: int = 5
+    max_tool_result_size: int = 16_384
+    allowed_applications: frozenset[str] = frozenset()
+    windows_clipboard_enabled: bool = False
+    voice_enabled: bool = False
+    wake_word: str = "Hey MARS"
+    stt_provider: str = "mock_stt"
+    tts_provider: str = "mock_tts"
+    tts_voice: str = "default"
+    speech_timeout: float = 10.0
+    allowed_permissions: frozenset[PermissionLevel] = frozenset({PermissionLevel.SAFE})
+
+    @classmethod
+    def from_environment(cls) -> "Settings":
+        raw_permissions = os.getenv("MARS_ALLOWED_PERMISSIONS", "safe")
+        permissions = frozenset(
+            PermissionLevel(
+                "user_confirmation" if value.strip().lower() == "confirm" else value.strip().lower()
+            )
+            for value in raw_permissions.split(",")
+            if value.strip()
+        )
+        data_dir = Path(os.getenv("MARS_DATA_DIR", "data"))
+        raw_roots = os.getenv("MARS_ALLOWED_ROOTS")
+        allowed_roots = tuple(
+            Path(value.strip())
+            for value in raw_roots.split(os.pathsep)
+            if value.strip()
+        ) if raw_roots else (data_dir,)
+        allowed_applications = frozenset(
+            item.strip().lower()
+            for item in os.getenv("MARS_ALLOWED_APPLICATIONS", "").split(",")
+            if item.strip()
+        )
+        return cls(
+            app_name=os.getenv("MARS_APP_NAME", "MARS"),
+            llm_provider=os.getenv("MARS_LLM_PROVIDER", "mock"),
+            llm_model=os.getenv("MARS_LLM_MODEL", "mock-v1"),
+            llm_base_url=os.getenv("MARS_LLM_BASE_URL") or None,
+            llm_api_key=os.getenv("MARS_LLM_API_KEY") or None,
+            llm_timeout=float(os.getenv("MARS_LLM_TIMEOUT", "30")),
+            llm_temperature=float(os.getenv("MARS_LLM_TEMPERATURE", "0.2")),
+            llm_require_api_key=os.getenv("MARS_LLM_REQUIRE_API_KEY", "false").lower()
+            in {"1", "true", "yes"},
+            log_level=os.getenv("MARS_LOG_LEVEL", "INFO").upper(),
+            data_dir=data_dir,
+            allowed_roots=allowed_roots,
+            max_file_read_size=int(os.getenv("MARS_MAX_FILE_READ_SIZE", "1048576")),
+            max_file_write_size=int(os.getenv("MARS_MAX_FILE_WRITE_SIZE", "1048576")),
+            max_directory_entries=int(os.getenv("MARS_MAX_DIRECTORY_ENTRIES", "100")),
+            max_tool_calls=int(os.getenv("MARS_MAX_TOOL_CALLS", "5")),
+            max_execution_rounds=int(os.getenv("MARS_MAX_EXECUTION_ROUNDS", "5")),
+            max_tool_result_size=int(os.getenv("MARS_MAX_TOOL_RESULT_SIZE", "16384")),
+            allowed_applications=allowed_applications,
+            windows_clipboard_enabled=os.getenv("MARS_WINDOWS_CLIPBOARD_ENABLED", "false").lower() in {"1", "true", "yes"},
+            voice_enabled=os.getenv("MARS_VOICE_ENABLED", "false").lower() in {"1", "true", "yes"},
+            wake_word=os.getenv("MARS_WAKE_WORD", "Hey MARS"),
+            stt_provider=os.getenv("MARS_STT_PROVIDER", "mock_stt"),
+            tts_provider=os.getenv("MARS_TTS_PROVIDER", "mock_tts"),
+            tts_voice=os.getenv("MARS_TTS_VOICE", "default"),
+            speech_timeout=float(os.getenv("MARS_SPEECH_TIMEOUT", "10")),
+            allowed_permissions=permissions,
+        )

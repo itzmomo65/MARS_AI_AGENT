@@ -1,0 +1,319 @@
+"""Command-line entry point for MARS Foundation."""
+
+import argparse
+import json
+import shlex
+import sys
+from dataclasses import asdict
+
+from mars.config import Settings
+from mars.core.agent import MARSAgent
+from mars.filesystem import FilesystemLimits, FilesystemService
+from mars.llm.factory import create_llm_provider
+from mars.llm.provider import LLMProviderError
+from mars.logging_config import configure_logging
+from mars.memory import Importance, MemoryCategory, SQLiteMemoryStore
+from mars.tools.builtin import create_default_registry
+from mars.voice.cli import voice_status
+from mars.windows import WindowsAgent
+from mars.windows.agent import WindowsLimits
+
+
+def confirm_tool_call(call: object, details: dict[str, object]) -> bool:
+    print(json.dumps({"confirmation_required": details}, indent=2, default=str))
+    return input("Confirm this model-requested operation? [y/N] ").strip().lower() in {"y", "yes"}
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description="MARS local AI foundation")
+    parser.add_argument("--message", help="Send one message and exit")
+    parser.add_argument("--category", choices=[category.value for category in MemoryCategory])
+    parser.add_argument("--content", help="Memory content")
+    parser.add_argument("--source", default="user")
+    parser.add_argument("--importance", choices=[importance.value for importance in Importance])
+    parser.add_argument("--tag", action="append", default=[])
+    parser.add_argument("--destination")
+    parser.add_argument("--new-name")
+    parser.add_argument("--overwrite", action="store_true")
+    parser.add_argument("--encoding", default="utf-8")
+    parser.add_argument("command", nargs="*", help="Optional tool command")
+    return parser
+
+
+def run_tool_command(agent: MARSAgent, parts: list[str]) -> int:
+    if not parts or parts[0] != "tool":
+        print("Error: command must start with 'tool'")
+        return 2
+    if len(parts) == 2 and parts[1] == "list":
+        print(json.dumps(agent.registry.discover(), indent=2))
+        return 0
+    if len(parts) < 2:
+        print("Error: missing tool name")
+        return 2
+
+    name = parts[1].replace("-", "_")
+    if name == "calculate":
+        name = "calculator"
+    if name == "echo":
+        arguments = {"message": " ".join(parts[2:])}
+    elif name == "calculator":
+        arguments = {"expression": " ".join(parts[2:])}
+    elif name in {"time", "system_info"}:
+        arguments = {}
+    else:
+        arguments = {}
+
+    result = agent.execute_tool(name, arguments)
+    print(json.dumps(result.as_dict(), indent=2, default=str))
+    return 0 if result.success else 2
+
+
+def run_filesystem_command(
+    agent: MARSAgent,
+    parts: list[str],
+    *,
+    content: str | None,
+    destination: str | None,
+    new_name: str | None,
+    overwrite: bool,
+    encoding: str,
+) -> int:
+    if len(parts) < 2:
+        print("Error: missing filesystem operation")
+        return 2
+    operation = parts[1]
+    path = parts[2] if len(parts) > 2 else "."
+    arguments: dict[str, object]
+    names = {
+        "list": "list_directory", "read": "read_file", "info": "file_info",
+        "create-file": "create_file", "write-file": "write_file",
+        "copy": "copy_file", "move": "move_file", "rename": "rename_file",
+        "delete": "delete_file", "mkdir": "create_directory", "rmdir": "delete_directory",
+    }
+    name = names.get(operation)
+    if name is None:
+        print(f"Error: unknown filesystem operation: {operation}")
+        return 2
+    if name in {"list_directory", "read_file", "file_info", "create_file", "write_file", "delete_file", "create_directory", "delete_directory"}:
+        arguments = {"path": path}
+    elif name in {"copy_file", "move_file"}:
+        if destination is None:
+            print("Error: --destination is required")
+            return 2
+        arguments = {"source": path, "destination": destination, "overwrite": overwrite}
+    else:
+        if new_name is None:
+            print("Error: --new-name is required")
+            return 2
+        arguments = {"path": path, "new_name": new_name}
+    if name in {"read_file"}:
+        arguments["encoding"] = encoding
+    if name in {"create_file", "write_file"}:
+        if name == "write_file" and content is None:
+            print("Error: --content is required")
+            return 2
+        arguments["content"] = content or ""
+        if name == "write_file":
+            arguments["overwrite"] = overwrite
+
+    result = agent.execute_tool(name, arguments)
+    if result.status.value == "confirmation_required":
+        print(json.dumps(result.as_dict(), indent=2))
+        answer = input("Confirm this operation? [y/N] ").strip().lower()
+        if answer not in {"y", "yes"}:
+            return 0
+        result = agent.execute_tool(name, arguments, confirmation_approved=True)
+    print(json.dumps(result.as_dict(), indent=2, default=str))
+    return 0 if result.success else 2
+
+
+def _memory_dict(memory: object) -> dict[str, object]:
+    values = asdict(memory)
+    for key in ("category", "importance"):
+        values[key] = values[key].value
+    for key in ("created_at", "updated_at", "archived_at"):
+        if values[key] is not None:
+            values[key] = values[key].isoformat()
+    return values
+
+
+def run_memory_command(
+    agent: MARSAgent,
+    parts: list[str],
+    *,
+    category: str | None,
+    content: str | None,
+    source: str,
+    importance: str | None,
+    tags: list[str],
+) -> int:
+    if len(parts) < 2:
+        print("Error: missing memory operation")
+        return 2
+    operation = parts[1]
+    try:
+        if operation == "list":
+            memories = agent.memory_store.list(active=None)  # type: ignore[union-attr]
+            print(json.dumps([_memory_dict(memory) for memory in memories], indent=2))
+            return 0
+        if operation == "save":
+            if category is None or content is None:
+                print("Error: memory save requires --category and --content")
+                return 2
+            memory = agent.remember(
+                content,
+                MemoryCategory(category),
+                source=source,
+                importance=Importance(importance or Importance.NORMAL),
+                tags=tuple(tags),
+            )
+            print(json.dumps(_memory_dict(memory), indent=2))
+            return 0
+        if operation == "search":
+            query = " ".join(parts[2:]) or None
+            memories = agent.recall(
+                query,
+                category=MemoryCategory(category) if category else None,
+                source=source if source != "user" else None,
+                tags=tuple(tags),
+                active=None,
+            )
+            print(json.dumps([_memory_dict(memory) for memory in memories], indent=2))
+            return 0
+        if len(parts) < 3:
+            print("Error: memory operation requires an ID")
+            return 2
+        memory_id = parts[2]
+        if operation == "get":
+            memory = agent.get_memory(memory_id)
+            if memory is None:
+                print(json.dumps({"error": "Memory not found", "id": memory_id}))
+                return 2
+            print(json.dumps(_memory_dict(memory), indent=2))
+            return 0
+        if operation == "archive":
+            print(json.dumps(_memory_dict(agent.archive_memory(memory_id)), indent=2))
+            return 0
+        if operation == "delete":
+            deleted = agent.delete_memory(memory_id)
+            print(json.dumps({"deleted": deleted, "id": memory_id}, indent=2))
+            return 0 if deleted else 2
+        if operation == "update":
+            if content is None:
+                print("Error: memory update requires --content")
+                return 2
+            changes: dict[str, object] = {"content": content}
+            if category:
+                changes["category"] = MemoryCategory(category)
+            if importance:
+                changes["importance"] = Importance(importance)
+            if tags:
+                changes["tags"] = tuple(tags)
+            updated = agent.memory_store.update_fields(  # type: ignore[union-attr]
+                memory_id, **changes
+            )
+            print(json.dumps(_memory_dict(updated), indent=2))
+            return 0
+        print(f"Error: unknown memory operation: {operation}")
+        return 2
+    except (ValueError, KeyError, RuntimeError) as error:
+        print(json.dumps({"error": str(error)}))
+        return 2
+
+
+def main() -> int:
+    try:
+        settings = Settings.from_environment()
+        provider = create_llm_provider(settings)
+    except (LLMProviderError, ValueError) as error:
+        print(f"LLM configuration error: {error}", file=sys.stderr)
+        return 2
+    configure_logging(settings.log_level)
+    filesystem = FilesystemService(
+        settings.allowed_roots,
+        FilesystemLimits(
+            settings.max_file_read_size,
+            settings.max_file_write_size,
+            settings.max_directory_entries,
+        ),
+    )
+    windows_agent = WindowsAgent(
+        limits=WindowsLimits(
+            max_processes=settings.max_directory_entries,
+            max_windows=settings.max_directory_entries,
+            clipboard_enabled=settings.windows_clipboard_enabled,
+        )
+    )
+    agent = MARSAgent(
+        provider=provider,
+        registry=create_default_registry(
+            filesystem,
+            windows_agent,
+            settings.allowed_applications,
+        ),
+        allowed_permissions=settings.allowed_permissions,
+        memory_store=SQLiteMemoryStore(settings.data_dir / "mars.db"),
+    )
+    args = build_parser().parse_args()
+    if args.message:
+        print(agent.chat_with_tools(
+            args.message,
+            confirmation_handler=confirm_tool_call,
+            max_tool_calls=settings.max_tool_calls,
+            max_rounds=settings.max_execution_rounds,
+            max_result_size=settings.max_tool_result_size,
+        ).message.content)
+        return 0
+    if args.command:
+        if args.command[0] == "voice":
+            print(voice_status(settings.voice_enabled, settings.wake_word, settings.stt_provider, settings.tts_provider))
+            return 0
+        if args.command[0] == "memory":
+            return run_memory_command(
+                agent,
+                args.command,
+                category=args.category,
+                content=args.content,
+                source=args.source,
+                importance=args.importance,
+                tags=args.tag,
+            )
+        if args.command[0] in {"fs", "filesystem"}:
+            return run_filesystem_command(
+                agent,
+                args.command,
+                content=args.content,
+                destination=args.destination,
+                new_name=args.new_name,
+                overwrite=args.overwrite,
+                encoding=args.encoding,
+            )
+        return run_tool_command(agent, args.command)
+
+    print(f"{settings.app_name} Foundation. Type 'exit' to quit.")
+    while True:
+        try:
+            prompt = input("You: ")
+        except (EOFError, KeyboardInterrupt):
+            print()
+            return 0
+        if prompt.strip().lower() in {"exit", "quit"}:
+            return 0
+        try:
+            parts = shlex.split(prompt)
+            if parts and parts[0] == "tool":
+                run_tool_command(agent, parts)
+            else:
+                print(f"MARS: {agent.chat_with_tools(
+                    prompt,
+                    confirmation_handler=confirm_tool_call,
+                    max_tool_calls=settings.max_tool_calls,
+                    max_rounds=settings.max_execution_rounds,
+                    max_result_size=settings.max_tool_result_size,
+                ).message.content}")
+        except ValueError as error:
+            print(f"Error: {error}")
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

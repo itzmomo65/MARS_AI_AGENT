@@ -1,0 +1,244 @@
+# MARS
+
+MARS is a modular, local-first personal AI platform. This repository currently contains the verified **Foundation, Phase 2 Tool System, Phase 3 Memory System, and Phase 4 LLM Integration**.
+
+## Foundation scope
+
+Implemented:
+
+- Python 3.11+ package structure
+- Environment-backed configuration
+- Shared chat and tool data models
+- Provider-independent `LLMProvider` interface
+- Deterministic `MockLLMProvider`
+- Permission-aware `Tool` interface and `ToolRegistry`
+- Basic `MARSAgent` orchestration boundary
+- CLI with interactive and one-shot modes
+- Logging configuration
+- Standard-library runtime dependencies
+- Foundation tests
+- Extensible tool interface with metadata and input validation
+- Central tool registry with discovery and duplicate protection
+- Structured execution statuses for success, failure, validation, permissions, and confirmation
+- Safe demonstration tools: `echo`, `calculator`, `time`, and `system_info`
+- Registry-backed CLI tool commands
+- Provider-independent `MemoryStore` abstraction
+- SQLite-backed persistent memory with lifecycle operations
+- Controlled categories, importance, tags, metadata, and sensitive-content validation
+- Provider-independent real LLM integration with mock and OpenAI-compatible modes
+- Short-lived conversation context with a controlled system prompt
+
+Not implemented yet: real LLM providers, computer control, browser automation, arbitrary terminal execution, voice, vision, autonomous execution, self-modification, Android, desktop UI, and multi-device communication.
+
+## Quick start
+
+```powershell
+py -3 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m unittest discover -s tests -v
+python -m mars --message "Hello MARS"
+```
+
+## Phase 2 Tool System
+
+The execution boundary is:
+
+```text
+MARS Core -> ToolRegistry -> Tool -> ToolResult
+```
+
+The lifecycle is: request a named tool, look it up in the registry, validate the input schema, check its declared permission, execute it when allowed, and return a structured result. Tool metadata is available through registry discovery and is suitable for future planner or LLM function schemas without coupling providers to tool implementations.
+
+Every tool declares a name, description, version, input schema, output schema, permission level, and optional metadata. New tools can be added by implementing `Tool` and registering an instance; the core does not need a new command branch for each tool.
+
+### Permission model
+
+- `safe`: executes directly when included in the agent's allowed permissions.
+- `user_confirmation`: returns `confirmation_required` and never executes automatically.
+- `privileged`: returns `permission_denied` in Phase 2; privileged execution is disabled by default.
+
+Tool results expose `tool_name`, `status`, `success`, `data`, `error`, and execution metadata. Unknown tools, malformed inputs, validation failures, confirmation requests, permission denials, and execution errors are returned structurally instead of crashing the process.
+
+### Safe tools
+
+- `echo`: returns a message unchanged.
+- `calculator`: evaluates basic arithmetic through a restricted AST evaluator; it never uses `eval()`.
+- `time`: returns local system time as ISO text and timezone.
+- `system_info`: returns operating system, platform, and Python version only.
+
+CLI examples:
+
+```powershell
+python -m mars tool list
+python -m mars tool echo "Hello MARS"
+python -m mars tool calculate 25 + 75
+python -m mars tool time
+python -m mars tool system-info
+```
+
+The CLI has no arbitrary shell, PowerShell, filesystem, browser, or process-execution command.
+
+## Phase 3 Memory System
+
+Memory follows a provider-independent boundary:
+
+```text
+MARSAgent -> MemoryStore -> SQLiteMemoryStore
+```
+
+`MemoryRecord` contains an ID, content, category, source, timestamps, importance, tags, metadata, active state, and archive timestamp. The initial categories are `short_term`, `long_term`, `project`, `development`, and `system`. Importance is `low`, `normal`, or `high`.
+
+SQLite stores records in `memories` and normalized tags in `memory_tags`, with indexes for category, source, active state, and tags. All SQL values are parameterized. The abstraction leaves room for future vector, remote, or hybrid stores without coupling MARS Core to SQLite.
+
+Memory lifecycle operations are create, retrieve, list, structured search, update, archive, and explicit permanent delete. Archived records remain stored and can be queried with `active=False` or `active=None`.
+
+CLI examples:
+
+```powershell
+python -m mars memory save --category long_term --content "The project is called MARS" --tag project
+python -m mars memory list
+python -m mars memory search MARS
+python -m mars memory get <memory-id>
+python -m mars memory archive <memory-id>
+python -m mars memory delete <memory-id>
+```
+
+Memory is intentional and explicit. The system does not automatically persist conversations, scan private files, collect browser history, or store passwords, tokens, API keys, credentials, or private keys. Credential-like content is rejected by the current record policy.
+
+Semantic search, embeddings, vector databases, cloud synchronization, and remote memory are future extension points only.
+
+## Phase 4 LLM Integration
+
+MARS Core depends only on `LLMProvider`. Available implementations are:
+
+- `mock`: deterministic, offline, and used by default.
+- `openai_compatible`: a standard-library HTTP provider for OpenAI-compatible local or remote endpoints.
+
+The real provider sends requests to `/chat/completions`, converts responses into MARS models, supports usage metadata, and maps timeout, connection, authentication, rate-limit, configuration, and malformed-response failures to sanitized provider errors. No vendor SDK is required.
+
+Configure real-provider mode through environment variables:
+
+```powershell
+$env:MARS_LLM_PROVIDER = "openai_compatible"
+$env:MARS_LLM_MODEL = "your-model"
+$env:MARS_LLM_BASE_URL = "http://localhost:11434/v1"
+$env:MARS_LLM_API_KEY = "your-key-if-required"
+$env:MARS_LLM_TIMEOUT = "30"
+$env:MARS_LLM_TEMPERATURE = "0.2"
+$env:MARS_LLM_REQUIRE_API_KEY = "false"
+python -m mars --message "Hello MARS"
+```
+
+Local endpoints may omit an API key. Set `MARS_LLM_REQUIRE_API_KEY=true` when the endpoint requires one. Missing or invalid real-provider configuration fails clearly without printing credentials.
+
+MARS keeps the current conversation in process memory only. It sends the controlled system instruction and available tool definitions as context, but it does not automatically execute tool calls or write conversations into the Phase 3 memory store.
+
+The LLM is a reasoning component, not an unrestricted system controller. Model output cannot bypass tool permissions, execute shell commands, control the computer, or perform autonomous actions in this phase.
+
+## Phases 8-10: Windows, Computer Interaction, and Voice
+
+### Phase 8 Windows Agent
+
+`WindowsAgent` is a separate capability boundary. Its registered tools are limited to system/OS information, read-only process and window inspection, active-window inspection, and optionally clipboard reads. Adapters are injected, so unsupported capabilities return structured errors instead of using hidden OS access. Application launching is available only for explicitly configured allowlisted names and requires confirmation; process termination and system modification are not implemented.
+
+### Phase 9 Computer Interaction
+
+`ComputerInteraction` depends on replaceable UI Automation, screenshot, and input adapters. It prefers semantic element identifiers and control state over coordinates. UI invocation and text entry require confirmation through the existing tool boundary, action counts and input length are bounded, and screenshots are explicit ephemeral results. There is no keylogging, hidden capture, UAC bypass, UIPI bypass, or automatic screenshot upload.
+
+### Phase 10 Voice and Wake Word
+
+Voice is interface-first and disabled by default. `VoicePipeline` provides microphone states, configurable wake word detection, push-to-talk, replaceable STT/TTS providers, explicit enable/disable, and transient processing. Mock STT/TTS providers support offline tests. Audio is not stored, raw audio is not logged, and voice input has exactly the same permissions and confirmation requirements as typed input.
+
+Check the non-activating voice status with:
+
+```powershell
+python -m mars voice
+```
+
+No Android, vision, remote control, hidden background recording, or always-on microphone service is included.
+
+## Phases 5-7: Controlled Actions, Planning, and Tool Calling
+
+These stages preserve the authority boundary:
+
+```text
+LLM request -> validation -> permission -> confirmation -> ToolRegistry -> ToolResult -> LLM
+```
+
+### Phase 5 filesystem sandbox
+
+Filesystem capabilities are registered tools backed by `FilesystemService`. Access is limited to `MARS_ALLOWED_ROOTS`; when unset, the application data directory is the only root. Paths are resolved immediately before operations, traversal and resolved symlink escapes are rejected, and read/write/directory-entry limits are configurable.
+
+Safe operations are `list_directory`, `read_file`, and `file_info`. File creation, writes, copy, move, rename, deletion, and directory mutation require `USER_CONFIRMATION`. The service never invokes a shell, PowerShell, subprocess, or file contents as code. Directory deletion is non-recursive.
+
+CLI examples:
+
+```powershell
+python -m mars fs list .
+python -m mars fs read notes.txt
+python -m mars fs create-file notes.txt --content "MARS"  # prompts for approval
+```
+
+### Phase 6 planning
+
+`Plan` and `PlanStep` represent intended work without executing it. `PlanValidator` checks registered tools, schemas and types, dependencies, cycles, limits, permissions, and sandbox paths. `LLMPlanner` accepts structured JSON only and rejects malformed output. A plan remains `awaiting_execution` until a later execution layer handles it.
+
+### Phase 7 controlled tool calling
+
+`ToolCallRequest` is provider-independent. `ToolCallingEngine` validates each model request, executes only through `MARSAgent` and `ToolRegistry`, returns bounded `ToolResult` feedback, and supports sequential calls with maximum call, round, repeated-call, and result-size limits. Confirmation callbacks are application-owned; model text cannot approve its own destructive operation.
+
+Tool results are treated as untrusted data. They cannot override system rules, permissions, or confirmation policy. No arbitrary shell, PowerShell, browser, keyboard, mouse, remote-device, code-execution, or self-modification capability exists in these phases.
+
+The runtime has no required third-party dependencies. Install the project in editable mode when you want to use the `mars` command:
+
+```powershell
+python -m pip install -e .
+```
+
+## Configuration
+
+Copy `.env.example` to `.env` for reference and provide values through the process environment. Foundation does not load `.env` files automatically, avoiding an extra dependency.
+
+Supported variables:
+
+- `MARS_APP_NAME`
+- `MARS_LLM_PROVIDER`
+- `MARS_LLM_MODEL`
+- `MARS_LLM_BASE_URL`
+- `MARS_LLM_API_KEY`
+- `MARS_LLM_TIMEOUT`
+- `MARS_LLM_TEMPERATURE`
+- `MARS_LLM_REQUIRE_API_KEY`
+- `MARS_LOG_LEVEL`
+- `MARS_DATA_DIR`
+- `MARS_ALLOWED_PERMISSIONS` (`safe`, `confirm`, `privileged`)
+- `MARS_ALLOWED_ROOTS`
+- `MARS_MAX_FILE_READ_SIZE`
+- `MARS_MAX_FILE_WRITE_SIZE`
+- `MARS_MAX_DIRECTORY_ENTRIES`
+- `MARS_MAX_TOOL_CALLS`
+- `MARS_MAX_EXECUTION_ROUNDS`
+- `MARS_MAX_TOOL_RESULT_SIZE`
+- `MARS_ALLOWED_APPLICATIONS`
+- `MARS_WINDOWS_CLIPBOARD_ENABLED`
+- `MARS_VOICE_ENABLED`
+- `MARS_WAKE_WORD`
+- `MARS_STT_PROVIDER`
+- `MARS_TTS_PROVIDER`
+- `MARS_TTS_VOICE`
+- `MARS_SPEECH_TIMEOUT`
+
+Providers implement `LLMProvider` without coupling the core to a vendor. Never commit a real API key; `.env.example` contains placeholders only.
+
+## Testing
+
+Run the complete suite with:
+
+```powershell
+python -m unittest discover -s tests -v
+python -m compileall -q mars tests
+```
+
+## Project direction
+
+MARS Core and the Windows-side agent will use Python. The future Android agent will use Kotlin. SQLite is the planned initial persistence layer, while REST/WebSocket boundaries remain future extension points. Future phases must be implemented one at a time and verified before proceeding.
