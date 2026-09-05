@@ -10,13 +10,21 @@ from mars.tools.base import PermissionLevel
 @dataclass(frozen=True)
 class Settings:
     app_name: str = "MARS"
-    llm_provider: str = "mock"
+    # ``local`` is deliberately the production default.  ``mock`` and the
+    # legacy ``openai_compatible`` setting remain supported for tests and
+    # existing deployments, but are never selected implicitly.
+    llm_provider: str = "local"
     llm_model: str = "mock-v1"
     llm_base_url: str | None = None
     llm_api_key: str | None = None
     llm_timeout: float = 30.0
     llm_temperature: float = 0.2
     llm_require_api_key: bool = False
+    local_base_url: str = "http://localhost:11434/v1"
+    local_model: str | None = None
+    openai_base_url: str | None = None
+    openai_model: str | None = None
+    openai_api_key: str | None = None
     log_level: str = "INFO"
     data_dir: Path = Path("data")
     allowed_roots: tuple[Path, ...] = (Path("data"),)
@@ -30,10 +38,13 @@ class Settings:
     windows_clipboard_enabled: bool = False
     voice_enabled: bool = False
     wake_word: str = "Hey MARS"
-    stt_provider: str = "mock_stt"
-    tts_provider: str = "mock_tts"
+    stt_provider: str = "local"
+    stt_model: str = "base"
+    tts_provider: str = "local"
     tts_voice: str = "default"
     speech_timeout: float = 10.0
+    max_voice_recording_seconds: float = 30.0
+    max_voice_audio_bytes: int = 10_000_000
     vision_enabled: bool = False
     max_image_bytes: int = 5_000_000
     max_image_width: int = 4096
@@ -75,7 +86,7 @@ class Settings:
         )
         return cls(
             app_name=os.getenv("MARS_APP_NAME", "MARS"),
-            llm_provider=os.getenv("MARS_LLM_PROVIDER", "mock"),
+            llm_provider=os.getenv("MARS_LLM_PROVIDER", "local"),
             llm_model=os.getenv("MARS_LLM_MODEL", "mock-v1"),
             llm_base_url=os.getenv("MARS_LLM_BASE_URL") or None,
             llm_api_key=os.getenv("MARS_LLM_API_KEY") or None,
@@ -83,6 +94,11 @@ class Settings:
             llm_temperature=float(os.getenv("MARS_LLM_TEMPERATURE", "0.2")),
             llm_require_api_key=os.getenv("MARS_LLM_REQUIRE_API_KEY", "false").lower()
             in {"1", "true", "yes"},
+            local_base_url=os.getenv("MARS_LOCAL_BASE_URL", "http://localhost:11434/v1"),
+            local_model=os.getenv("MARS_LOCAL_MODEL") or None,
+            openai_base_url=os.getenv("MARS_OPENAI_BASE_URL") or None,
+            openai_model=os.getenv("MARS_OPENAI_MODEL") or None,
+            openai_api_key=os.getenv("MARS_OPENAI_API_KEY") or None,
             log_level=os.getenv("MARS_LOG_LEVEL", "INFO").upper(),
             data_dir=data_dir,
             allowed_roots=allowed_roots,
@@ -96,10 +112,13 @@ class Settings:
             windows_clipboard_enabled=os.getenv("MARS_WINDOWS_CLIPBOARD_ENABLED", "false").lower() in {"1", "true", "yes"},
             voice_enabled=os.getenv("MARS_VOICE_ENABLED", "false").lower() in {"1", "true", "yes"},
             wake_word=os.getenv("MARS_WAKE_WORD", "Hey MARS"),
-            stt_provider=os.getenv("MARS_STT_PROVIDER", "mock_stt"),
-            tts_provider=os.getenv("MARS_TTS_PROVIDER", "mock_tts"),
+            stt_provider=os.getenv("MARS_STT_PROVIDER", "local"),
+            stt_model=os.getenv("MARS_STT_MODEL", "base"),
+            tts_provider=os.getenv("MARS_TTS_PROVIDER", "local"),
             tts_voice=os.getenv("MARS_TTS_VOICE", "default"),
             speech_timeout=float(os.getenv("MARS_SPEECH_TIMEOUT", "10")),
+            max_voice_recording_seconds=float(os.getenv("MARS_MAX_VOICE_RECORDING_SECONDS", "30")),
+            max_voice_audio_bytes=int(os.getenv("MARS_MAX_VOICE_AUDIO_BYTES", "10000000")),
             vision_enabled=os.getenv("MARS_VISION_ENABLED", "false").lower() in {"1", "true", "yes"},
             max_image_bytes=int(os.getenv("MARS_MAX_IMAGE_BYTES", "5000000")),
             max_image_width=int(os.getenv("MARS_MAX_IMAGE_WIDTH", "4096")),

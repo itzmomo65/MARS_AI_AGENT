@@ -1,6 +1,6 @@
 # MARS
 
-MARS is a modular, local-first personal AI platform. This repository currently contains the verified **Foundation, Phases 2-13, Phase 14 Real Vision, Phase 15 Optional Real Browser, and Phase 16 Task Engine**.
+MARS is a modular, local-first personal AI platform. This repository currently contains the verified **Foundation, Phases 2-16, Phase 17 Local-First AI + Optional OpenAI, and Phase 18 Real Local Voice adapters**.
 
 ## Foundation scope
 
@@ -25,7 +25,7 @@ Implemented:
 - Provider-independent `MemoryStore` abstraction
 - SQLite-backed persistent memory with lifecycle operations
 - Controlled categories, importance, tags, metadata, and sensitive-content validation
-- Provider-independent real LLM integration with mock and OpenAI-compatible modes
+- Local-first LLM routing with an optional, explicitly selected OpenAI-compatible provider
 - Short-lived conversation context with a controlled system prompt
 - Explicit, permission-gated vision analysis with ephemeral image handling
 - Mock browser provider with bounded navigation and untrusted page data
@@ -34,7 +34,7 @@ Implemented:
 - Optional Playwright browser adapter with mock fallback
 - Bounded task/workflow manager with checkpoints and confirmation states
 
-Not implemented yet: real LLM providers, computer control, browser automation, arbitrary terminal execution, voice, vision, autonomous execution, self-modification, Android, desktop UI, and multi-device communication.
+Not implemented yet: arbitrary terminal execution, autonomous execution, self-modification, Android, desktop UI, and multi-device communication. Real local provider and voice adapters require their configured local runtimes and optional voice dependencies.
 
 ## Quick start
 
@@ -155,6 +155,28 @@ MARS keeps the current conversation in process memory only. It sends the control
 
 The LLM is a reasoning component, not an unrestricted system controller. Model output cannot bypass tool permissions, execute shell commands, control the computer, or perform autonomous actions in this phase.
 
+## Phase 17: Local-First AI + Optional OpenAI
+
+MARS now starts in `LOCAL` provider state.  Configure an Ollama-compatible
+local runtime with `MARS_LOCAL_BASE_URL` (default:
+`http://localhost:11434/v1`) and `MARS_LOCAL_MODEL`; no API key or internet
+connection is required.  Failure of the local provider never triggers an
+OpenAI fallback.
+
+OpenAI is optional and disabled until the owner explicitly connects it. Set
+`MARS_OPENAI_BASE_URL`, `MARS_OPENAI_MODEL`, and `MARS_OPENAI_API_KEY`, then
+use `python -m mars llm connect-openai` in an attended session. Use
+`python -m mars llm disconnect-openai` to return to local mode. Provider
+status never displays API keys:
+
+```powershell
+python -m mars llm status
+```
+
+Provider selection only changes the source of model responses. The planner,
+ToolRegistry, permissions, confirmations, and execution limits remain outside
+the provider boundary.
+
 ## Phases 8-10: Windows, Computer Interaction, and Voice
 
 ### Phase 8 Windows Agent
@@ -176,6 +198,19 @@ python -m mars voice
 ```
 
 No Android, vision, remote control, hidden background recording, or always-on microphone service is included.
+
+## Phase 18: Real Local Voice
+
+Voice is still disabled by default and remains attended push-to-talk only.
+Install optional local adapters with `pip install .[voice]`, then configure
+`MARS_STT_PROVIDER=local`, `MARS_STT_MODEL` (for example a locally available
+small model), and `MARS_TTS_PROVIDER=local`. The optional adapters use
+sounddevice, faster-whisper on CPU, and pyttsx3 respectively; they are loaded
+only when voice is explicitly used. They never send audio to OpenAI or store
+raw microphone audio. `python -m mars voice` only prints configuration/status
+and never starts recording. `python -m mars voice test` is the explicitly
+attended, bounded push-to-talk path; it requires `MARS_VOICE_ENABLED=true` and
+still sends any requested tools through the normal confirmation boundary.
 
 ## Phase 11 Vision
 

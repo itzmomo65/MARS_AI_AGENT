@@ -95,7 +95,7 @@ class PhaseFourLLMTests(unittest.TestCase):
         self.assertEqual(provider.model, "local-model")
         self.assertEqual(provider.timeout, 12.0)
 
-        self.assertEqual(create_llm_provider(Settings()).name, "mock")
+        self.assertEqual(create_llm_provider(Settings(llm_provider="mock")).name, "mock")
 
     def test_invalid_and_missing_configuration(self) -> None:
         with self.assertRaises(LLMConfigurationError):

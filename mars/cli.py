@@ -12,6 +12,7 @@ from mars.context import ContextAssembler, ContextPolicy, MemoryRetriever
 from mars.core.agent import MARSAgent
 from mars.filesystem import FilesystemLimits, FilesystemService
 from mars.llm.factory import create_llm_provider
+from mars.llm.manager import ProviderManager
 from mars.llm.provider import LLMProviderError
 from mars.logging_config import configure_logging
 from mars.memory import Importance, MemoryCategory, SQLiteMemoryStore
@@ -19,6 +20,7 @@ from mars.tools.builtin import create_default_registry
 from mars.planning import Plan, PlanStep, PlanValidator
 from mars.tasks import TaskManager
 from mars.tasks.manager import TaskLimits
+from mars.voice import VoicePipelineError, create_voice_pipeline
 from mars.voice.cli import voice_status
 from mars.vision import MockVisionProvider, VisionLimits, VisionPermission, VisionService
 from mars.windows import WindowsAgent
@@ -257,14 +259,78 @@ def run_memory_command(
         return 2
 
 
+def run_llm_command(manager: ProviderManager, parts: list[str]) -> int:
+    operation = parts[1] if len(parts) > 1 else "status"
+    try:
+        if operation == "connect-openai":
+            manager.connect_openai()
+        elif operation == "disconnect-openai":
+            manager.disconnect_openai()
+        elif operation != "status":
+            print(f"Error: unknown llm operation: {operation}")
+            return 2
+    except LLMProviderError as error:
+        print(f"LLM configuration error: {error}", file=sys.stderr)
+        return 2
+    status = manager.status()
+    print(
+        f"Active provider: {status['active_provider']}\n"
+        f"Local model: {status['local_model']}\n"
+        f"OpenAI: {status['openai']}"
+    )
+    return 0
+
+
+def run_voice_command(agent: MARSAgent, parts: list[str], settings: Settings) -> int:
+    if len(parts) < 2 or parts[1] == "status":
+        print(voice_status(settings.voice_enabled, settings.wake_word, settings.stt_provider, settings.tts_provider))
+        return 0
+    if parts[1] != "test":
+        print(f"Error: unknown voice operation: {parts[1]}")
+        return 2
+    try:
+        pipeline = create_voice_pipeline(
+            settings,
+            lambda text: agent.chat_with_tools(
+                text,
+                confirmation_handler=confirm_tool_call,
+                max_tool_calls=settings.max_tool_calls,
+                max_rounds=settings.max_execution_rounds,
+                max_result_size=settings.max_tool_result_size,
+            ).message.content,
+        )
+        print(pipeline.push_to_talk())
+        return 0
+    except (ValueError, VoicePipelineError, RuntimeError) as error:
+        print(f"Voice error: {error}", file=sys.stderr)
+        return 2
+
+
 def main() -> int:
     try:
         settings = Settings.from_environment()
-        provider = create_llm_provider(settings)
     except (LLMProviderError, ValueError) as error:
         print(f"LLM configuration error: {error}", file=sys.stderr)
         return 2
     configure_logging(settings.log_level)
+    args = build_parser().parse_args()
+    manager = ProviderManager(settings)
+
+    # These status/control commands intentionally do not construct a provider,
+    # open a database, or activate voice hardware.
+    if args.command and args.command[0] == "llm":
+        return run_llm_command(manager, args.command)
+    if args.command and args.command[0] == "voice" and len(args.command) <= 1:
+        print(voice_status(settings.voice_enabled, settings.wake_word, settings.stt_provider, settings.tts_provider))
+        return 0
+
+    try:
+        # Preserve explicit legacy/test provider settings while production
+        # configuration defaults to the manager's local state.
+        provider = manager if settings.llm_provider == "local" else create_llm_provider(settings)
+    except (LLMProviderError, ValueError) as error:
+        print(f"LLM configuration error: {error}", file=sys.stderr)
+        return 2
     filesystem = FilesystemService(
         settings.allowed_roots,
         FilesystemLimits(
@@ -313,20 +379,24 @@ def main() -> int:
             ),
         ),
     )
-    args = build_parser().parse_args()
     if args.message:
-        print(agent.chat_with_tools(
-            args.message,
-            confirmation_handler=confirm_tool_call,
-            max_tool_calls=settings.max_tool_calls,
-            max_rounds=settings.max_execution_rounds,
-            max_result_size=settings.max_tool_result_size,
-        ).message.content)
+        try:
+            if settings.llm_provider == "local" and manager.handle_owner_command(args.message):
+                return run_llm_command(manager, ["llm", "status"])
+            print(agent.chat_with_tools(
+                args.message,
+                confirmation_handler=confirm_tool_call,
+                max_tool_calls=settings.max_tool_calls,
+                max_rounds=settings.max_execution_rounds,
+                max_result_size=settings.max_tool_result_size,
+            ).message.content)
+        except LLMProviderError as error:
+            print(f"LLM provider error: {error}", file=sys.stderr)
+            return 2
         return 0
     if args.command:
         if args.command[0] == "voice":
-            print(voice_status(settings.voice_enabled, settings.wake_word, settings.stt_provider, settings.tts_provider))
-            return 0
+            return run_voice_command(agent, args.command, settings)
         if args.command[0] == "memory":
             return run_memory_command(
                 agent,
@@ -364,6 +434,8 @@ def main() -> int:
             parts = shlex.split(prompt)
             if parts and parts[0] == "tool":
                 run_tool_command(agent, parts)
+            elif settings.llm_provider == "local" and manager.handle_owner_command(prompt):
+                run_llm_command(manager, ["llm", "status"])
             else:
                 print(f"MARS: {agent.chat_with_tools(
                     prompt,
@@ -372,7 +444,7 @@ def main() -> int:
                     max_rounds=settings.max_execution_rounds,
                     max_result_size=settings.max_tool_result_size,
                 ).message.content}")
-        except ValueError as error:
+        except (LLMProviderError, ValueError) as error:
             print(f"Error: {error}")
 
 

@@ -1,0 +1,37 @@
+"""Construction helpers for local voice components and test-compatible mocks."""
+
+from typing import Callable
+
+from mars.config import Settings
+from mars.voice.interfaces import MockSpeechToText, MockTextToSpeech, SimpleWakeWordDetector
+from mars.voice.local import FasterWhisperSpeechToText, SoundDeviceMicrophone, WindowsLocalTextToSpeech
+from mars.voice.pipeline import VoicePipeline
+
+
+def create_voice_pipeline(settings: Settings, on_text: Callable[[str], str]) -> VoicePipeline:
+    if settings.stt_provider == "mock_stt":
+        stt = MockSpeechToText()
+    elif settings.stt_provider == "local":
+        stt = FasterWhisperSpeechToText(settings.stt_model, max_audio_bytes=settings.max_voice_audio_bytes)
+    else:
+        raise ValueError(f"Unsupported STT provider: {settings.stt_provider}")
+
+    if settings.tts_provider == "mock_tts":
+        tts = MockTextToSpeech()
+    elif settings.tts_provider == "local":
+        tts = WindowsLocalTextToSpeech(settings.tts_voice)
+    else:
+        raise ValueError(f"Unsupported TTS provider: {settings.tts_provider}")
+
+    return VoicePipeline(
+        SoundDeviceMicrophone(
+            max_duration=settings.max_voice_recording_seconds,
+            max_audio_bytes=settings.max_voice_audio_bytes,
+        ),
+        stt,
+        tts,
+        SimpleWakeWordDetector(settings.wake_word),
+        on_text,
+        enabled=settings.voice_enabled,
+        speech_timeout=min(settings.speech_timeout, settings.max_voice_recording_seconds),
+    )
