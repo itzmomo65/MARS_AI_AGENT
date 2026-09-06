@@ -424,6 +424,13 @@ enroll`. The profile is a small derived acoustic feature vector at
 recordings and transcripts are never retained. Remove it with `python -m mars
 voice clear-owner`.
 
+Enrollment is terminal-guided: MARS announces each of three recordings, shows
+the distinct phrase to say, prints when recording starts/stops, validates the
+sample before moving on, and explains a rejection. Speak each prompted phrase
+at a normal volume for the displayed duration. If a sample is rejected, no
+profile is created and enrollment must be restarted; raw samples remain only
+in memory during that explicit command.
+
 The local acoustic verifier compares the wake sample to the enrolled profile
 before a command is captured. It is probabilistic, not perfect biometric
 security: tune `MARS_SPEAKER_VERIFICATION_THRESHOLD` and retain the existing

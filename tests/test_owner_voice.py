@@ -1,10 +1,14 @@
 import math
 import os
+from contextlib import redirect_stderr, redirect_stdout
+from io import StringIO
 from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
 
+from mars.cli import run_voice_command
+from mars.config import Settings
 from mars.voice import AudioChunk, HandsFreeState, HandsFreeVoiceService, LocalAcousticSpeakerVerifier, MockSpeechToText, MockTextToSpeech, SimpleWakeWordDetector, VoicePipeline
 from mars.voice.startup import disable_startup, enable_startup, startup_launcher_path
 
@@ -68,6 +72,46 @@ class OwnerVoiceTests(unittest.TestCase):
             self.assertNotIn("never-write-me", launcher.read_text(encoding="utf-8"))
             self.assertTrue(disable_startup())
             self.assertFalse(launcher.exists())
+
+    def test_cli_enrollment_is_guided_validates_each_sample_and_keeps_no_raw_audio(self):
+        microphone = type("Mic", (), {
+            "starts": 0, "stops": 0,
+            "start": lambda self: setattr(self, "starts", self.starts + 1),
+            "stop": lambda self: setattr(self, "stops", self.stops + 1),
+            "capture": lambda self, _seconds: [sample(120), sample(121), sample(119)].pop(0),
+        })()
+        # Keep samples on the fake microphone to avoid a closure that would
+        # accidentally recreate the list for each capture.
+        microphone.items = [sample(120), sample(121), sample(119)]
+        microphone.capture = lambda _seconds: microphone.items.pop(0)
+        pipeline = type("Pipeline", (), {"microphone": microphone, "enable": lambda self: None})()
+        settings = Settings(voice_enabled=True, speech_timeout=1, speaker_profile_path=self.path)
+        output = StringIO()
+        with patch("mars.cli.create_voice_pipeline", return_value=pipeline), redirect_stdout(output):
+            self.assertEqual(run_voice_command(object(), ["voice", "enroll"], settings), 0)
+        text = output.getvalue()
+        self.assertIn("Owner voice enrollment starting", text)
+        self.assertIn("Sample 1/3", text)
+        self.assertIn("Recording now", text)
+        self.assertIn("Sample 3/3 accepted", text)
+        self.assertIn("enrollment complete", text)
+        self.assertEqual((microphone.starts, microphone.stops), (3, 3))
+        self.assertTrue(self.verifier.is_enrolled())
+        self.assertNotIn(sample(120).data[:20].hex(), self.path.read_text())
+
+    def test_cli_enrollment_rejects_silence_without_creating_profile(self):
+        microphone = type("Mic", (), {
+            "start": lambda self: None, "stop": lambda self: None,
+            "capture": lambda self, _seconds: AudioChunk(b"\x00\x00" * 6400),
+        })()
+        pipeline = type("Pipeline", (), {"microphone": microphone, "enable": lambda self: None})()
+        settings = Settings(voice_enabled=True, speech_timeout=1, speaker_profile_path=self.path)
+        output, errors = StringIO(), StringIO()
+        with patch("mars.cli.create_voice_pipeline", return_value=pipeline), redirect_stdout(output), redirect_stderr(errors):
+            self.assertEqual(run_voice_command(object(), ["voice", "enroll"], settings), 2)
+        self.assertIn("Sample 1/3 rejected", output.getvalue())
+        self.assertIn("No speech-like variation", errors.getvalue())
+        self.assertFalse(self.path.exists())
 
 
 if __name__ == "__main__": unittest.main()

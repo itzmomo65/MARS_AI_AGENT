@@ -443,12 +443,39 @@ def run_voice_command(agent: MARSAgent, parts: list[str], settings: Settings) ->
         if operation == "test": print(pipeline.push_to_talk())
         elif operation == "wake-test": print(pipeline.wake_word_push_to_talk())
         elif operation == "enroll":
-            if not settings.voice_enabled: raise ValueError("Set MARS_VOICE_ENABLED=true before enrollment")
-            pipeline.enable(); pipeline.microphone.start()
-            try: samples = [pipeline.microphone.capture(settings.speech_timeout) for _ in range(3)]
-            finally: pipeline.microphone.stop()
-            LocalAcousticSpeakerVerifier(settings.speaker_profile_path, threshold=settings.speaker_verification_threshold).enroll_owner_voice(samples)  # type: ignore[arg-type]
-            print("Owner voice enrolled locally; raw recordings were discarded")
+            if not settings.voice_enabled:
+                raise ValueError("Set MARS_VOICE_ENABLED=true before enrollment")
+            verifier = LocalAcousticSpeakerVerifier(settings.speaker_profile_path, threshold=settings.speaker_verification_threshold)  # type: ignore[arg-type]
+            phrases = (
+                "ARISE MARS, this is my owner voice.",
+                "MARS, please prepare my local assistant.",
+                "My voice unlocks only my local MARS assistant.",
+            )
+            duration = min(settings.speech_timeout, 8.0)
+            samples = []
+            print("Owner voice enrollment starting. Microphone is being prepared.", flush=True)
+            print(f"You will record 3 samples, about {duration:g} seconds each. Raw audio stays in memory only.", flush=True)
+            pipeline.enable()
+            for index, phrase in enumerate(phrases, start=1):
+                print(f"Sample {index}/3 — get ready. Please say: {phrase}", flush=True)
+                print("Recording now — please speak.", flush=True)
+                try:
+                    pipeline.microphone.start()
+                    audio = pipeline.microphone.capture(duration)
+                finally:
+                    pipeline.microphone.stop()
+                print("Recording complete. Processing...", flush=True)
+                try:
+                    verifier.validate_enrollment_sample(audio)
+                except ValueError as error:
+                    print(f"Sample {index}/3 rejected: {error}", flush=True)
+                    raise ValueError(f"Enrollment stopped; retry from Sample 1. {error}") from None
+                samples.append(audio)
+                print(f"Sample {index}/3 accepted.", flush=True)
+                if index < len(phrases):
+                    print("Next sample required. Wait for the next recording prompt.", flush=True)
+            verifier.enroll_owner_voice(samples)
+            print("Owner voice enrollment complete. Raw recordings were discarded; only the local profile was saved.", flush=True)
         else: print("Error: voice operation must be status, diagnose, test, wake-test, enroll, or clear-owner"); return 2
         return 0
     except (ValueError, VoicePipelineError, RuntimeError) as error:

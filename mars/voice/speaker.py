@@ -55,6 +55,10 @@ class LocalAcousticSpeakerVerifier:
         self.profile_path.parent.mkdir(parents=True, exist_ok=True)
         self.profile_path.write_text(json.dumps({"version": self.version, "embedding": profile}, separators=(",", ":")), encoding="utf-8")
 
+    def validate_enrollment_sample(self, audio: AudioChunk) -> None:
+        """Validate an in-memory enrollment sample without retaining it."""
+        self._embedding(audio)
+
     def verify_speaker(self, audio: AudioChunk) -> SpeakerVerification:
         profile = self._profile()
         if profile is None:
@@ -99,7 +103,10 @@ class LocalAcousticSpeakerVerifier:
             denom = sum(value * value for value in values) + 1e-8
             correlations.append(sum(values[i] * values[i - lag] for i in range(lag, len(values))) / denom)
         if len(energies) < 2 or max(energies) - min(energies) < 0.02:
-            raise ValueError("Audio contains insufficient speech variation")
+            raise ValueError(
+                "No speech-like variation was detected. Speak the full prompted phrase "
+                "at a normal volume while recording."
+            )
         mean = lambda values: sum(values) / len(values)
         variance = lambda values: mean([(value - mean(values)) ** 2 for value in values])
         return LocalAcousticSpeakerVerifier._normalize([mean(energies), variance(energies), mean(crossings), variance(crossings), mean(dynamics), variance(dynamics), mean(correlations), variance(correlations)])
