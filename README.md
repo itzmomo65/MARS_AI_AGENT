@@ -437,6 +437,13 @@ removable Startup-folder file `MARS Hands-Free.cmd`. Inspect or remove it with
 application is running. It never installs a service, changes UAC, or starts
 without this explicit configuration.
 
+When `MARS_LOCAL_MODEL` (and optionally `MARS_LOCAL_BASE_URL`) is set while
+enabling Startup, the visible launcher copies those non-secret local settings
+so login uses the same local model. It never writes API keys or OpenAI
+configuration into the launcher. `MARS_LLM_TIMEOUT` is also copied when set;
+larger local models may need a longer timeout. Qwen3.5:9B was validated here
+with `MARS_LLM_TIMEOUT=180`.
+
 For real hands-free use, install the optional local runtime before packaging:
 `python -m pip install .[voice]`. This supplies `sounddevice`,
 `faster-whisper`, and `pyttsx3`; configure a locally available Whisper model

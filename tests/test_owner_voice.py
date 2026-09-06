@@ -59,10 +59,13 @@ class OwnerVoiceTests(unittest.TestCase):
 
     def test_visible_per_user_startup_launcher_can_be_removed(self):
         executable = Path(self.temp.name) / "MARS.exe"; executable.touch()
-        with patch.dict(os.environ, {"APPDATA": self.temp.name}):
+        with patch.dict(os.environ, {"APPDATA": self.temp.name, "MARS_LOCAL_MODEL": "qwen3.5:9b", "MARS_LLM_TIMEOUT": "180", "MARS_OPENAI_API_KEY": "never-write-me"}):
             launcher = enable_startup(executable)
             self.assertEqual(launcher, startup_launcher_path())
             self.assertIn(f'"{executable}" --hands-free', launcher.read_text(encoding="utf-8"))
+            self.assertIn('MARS_LOCAL_MODEL=qwen3.5:9b', launcher.read_text(encoding="utf-8"))
+            self.assertIn('MARS_LLM_TIMEOUT=180', launcher.read_text(encoding="utf-8"))
+            self.assertNotIn("never-write-me", launcher.read_text(encoding="utf-8"))
             self.assertTrue(disable_startup())
             self.assertFalse(launcher.exists())
 

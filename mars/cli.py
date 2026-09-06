@@ -4,6 +4,8 @@ import argparse
 import json
 import shlex
 import sys
+from urllib.error import URLError
+from urllib.request import urlopen
 from dataclasses import asdict
 
 from mars.config import Settings
@@ -406,10 +408,22 @@ def run_voice_command(agent: MARSAgent, parts: list[str], settings: Settings) ->
             FasterWhisperSpeechToText(settings.stt_model, max_audio_bytes=settings.max_voice_audio_bytes, language=settings.voice_language, allow_model_download=settings.stt_allow_model_download)._get_model()
             WindowsLocalTextToSpeech(settings.tts_voice)._get_engine()
             verifier = LocalAcousticSpeakerVerifier(settings.speaker_profile_path, threshold=settings.speaker_verification_threshold)  # type: ignore[arg-type]
+            model_reachable = False
+            if settings.local_model:
+                try:
+                    with urlopen(f"{settings.local_base_url.rstrip('/')}/models", timeout=5) as response:
+                        models = json.loads(response.read().decode("utf-8")).get("data", [])
+                    model_reachable = any(isinstance(item, dict) and item.get("id") == settings.local_model for item in models)
+                except (URLError, OSError, ValueError, json.JSONDecodeError):
+                    model_reachable = False
             print(json.dumps({
-                "microphone": "ready", "stt": "ready", "tts": "ready",
-                "wake_word": settings.wake_word, "owner_voice_enrolled": verifier.is_enrolled(),
-                "local_llm_configured": bool(settings.local_model),
+                "voice_enabled": settings.voice_enabled,
+                "microphone": "ready", "stt_provider": settings.stt_provider,
+                "stt_model": settings.stt_model, "stt": "ready", "tts_provider": settings.tts_provider,
+                "tts": "ready", "wake_word": settings.wake_word,
+                "owner_voice_enrolled": verifier.is_enrolled(), "local_llm_provider": "local",
+                "local_model": settings.local_model or "not configured",
+                "local_endpoint": settings.local_base_url, "local_model_reachable": model_reachable,
             }, indent=2))
             return 0
         except (ValueError, RuntimeError) as error:

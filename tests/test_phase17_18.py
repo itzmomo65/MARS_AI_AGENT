@@ -51,6 +51,12 @@ class Phase17Tests(unittest.TestCase):
             with self.assertRaises(LLMConnectionError):
                 provider.generate(self.request())
 
+    def test_qwen_ollama_configuration_uses_the_local_openai_endpoint(self) -> None:
+        provider = create_local_llm_provider(Settings(local_model="qwen3.5:9b"))
+        self.assertEqual(provider.model, "qwen3.5:9b")
+        self.assertEqual(provider.base_url, "http://localhost:11434/v1")
+        self.assertEqual(provider._endpoint(), "http://localhost:11434/v1/chat/completions")
+
     def test_local_model_and_openai_credentials_are_validated(self) -> None:
         with self.assertRaises(LLMConfigurationError):
             create_local_llm_provider(Settings())
