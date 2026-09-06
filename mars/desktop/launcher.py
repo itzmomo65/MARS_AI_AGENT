@@ -9,11 +9,13 @@ import webbrowser
 from mars.desktop.application import create_application
 from mars.desktop.server import create_server
 from mars.voice import HandsFreeVoiceService, LocalAcousticSpeakerVerifier, VoicePipelineError, create_voice_pipeline
+from mars.voice.local import FasterWhisperSpeechToText, SoundDeviceMicrophone, WindowsLocalTextToSpeech
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Launch the local MARS desktop shell")
     parser.add_argument("--smoke-test", action="store_true", help="Verify the bundled loopback API and UI assets without opening a window")
+    parser.add_argument("--voice-smoke-test", action="store_true", help="Verify bundled local voice readiness without recording or speaking")
     parser.add_argument("--hands-free", action="store_true", help="Start the enrolled, local ARISE listener after opening MARS")
     args = parser.parse_args(argv)
     application = create_application()
@@ -30,6 +32,25 @@ def main(argv: list[str] | None = None) -> int:
                 if response.status != 200 or b"root" not in response.read():
                     raise RuntimeError("MARS desktop asset smoke test failed")
             print("MARS desktop smoke test passed")
+            return 0
+        if args.voice_smoke_test:
+            # This verifies the *frozen executable's* optional voice imports
+            # and native backends without capturing microphone audio, speaking,
+            # uploading data, or invoking an LLM.
+            microphone = SoundDeviceMicrophone(
+                max_duration=application.settings.max_voice_recording_seconds,
+                max_audio_bytes=application.settings.max_voice_audio_bytes,
+                device=application.settings.voice_microphone_device,
+            )
+            microphone.start(); microphone.stop()
+            FasterWhisperSpeechToText(
+                application.settings.stt_model,
+                max_audio_bytes=application.settings.max_voice_audio_bytes,
+                language=application.settings.voice_language,
+                allow_model_download=application.settings.stt_allow_model_download,
+            )._get_model()
+            WindowsLocalTextToSpeech(application.settings.tts_voice)._get_engine()
+            print("MARS packaged voice smoke test passed")
             return 0
         hands_free = None
         if args.hands_free:

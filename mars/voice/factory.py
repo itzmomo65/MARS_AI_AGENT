@@ -12,7 +12,7 @@ def create_voice_pipeline(settings: Settings, on_text: Callable[[str], str]) -> 
     if settings.stt_provider == "mock_stt":
         stt = MockSpeechToText()
     elif settings.stt_provider == "local":
-        stt = FasterWhisperSpeechToText(settings.stt_model, max_audio_bytes=settings.max_voice_audio_bytes, language=settings.voice_language)
+        stt = FasterWhisperSpeechToText(settings.stt_model, max_audio_bytes=settings.max_voice_audio_bytes, language=settings.voice_language, allow_model_download=settings.stt_allow_model_download)
     else:
         raise ValueError(f"Unsupported STT provider: {settings.stt_provider}")
 

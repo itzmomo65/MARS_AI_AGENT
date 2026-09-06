@@ -43,6 +43,7 @@ class Settings:
     wake_word: str = "ARISE"
     stt_provider: str = "local"
     stt_model: str = "base"
+    stt_allow_model_download: bool = False
     tts_provider: str = "local"
     tts_voice: str = "default"
     speech_timeout: float = 10.0
@@ -138,6 +139,7 @@ class Settings:
             wake_word=os.getenv("MARS_WAKE_WORD", "ARISE"),
             stt_provider=os.getenv("MARS_STT_PROVIDER", "local"),
             stt_model=os.getenv("MARS_STT_MODEL", "base"),
+            stt_allow_model_download=os.getenv("MARS_STT_ALLOW_MODEL_DOWNLOAD", "false").lower() in {"1", "true", "yes"},
             tts_provider=os.getenv("MARS_TTS_PROVIDER", "local"),
             tts_voice=os.getenv("MARS_TTS_VOICE", "default"),
             speech_timeout=float(os.getenv("MARS_SPEECH_TIMEOUT", "10")),

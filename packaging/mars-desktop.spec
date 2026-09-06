@@ -3,7 +3,7 @@
 # out of the default desktop executable.
 from importlib.util import find_spec
 
-from PyInstaller.utils.hooks import collect_all, collect_data_files, collect_dynamic_libs
+from PyInstaller.utils.hooks import collect_data_files, collect_dynamic_libs
 
 # pywebview's Windows host dynamically loads both Python.NET's ``clr`` module
 # and its WebView2 interop assemblies.  Collect these focused package assets,
@@ -26,12 +26,25 @@ hiddenimports = [
     "webview.guilib", "webview.platforms.win32", "webview.platforms.winforms",
     "webview.platforms.edgechromium",
 ]
-for optional_package in ("sounddevice", "faster_whisper", "pyttsx3"):
-    if find_spec(optional_package) is not None:
-        package_datas, package_binaries, package_hiddenimports = collect_all(optional_package)
-        datas += package_datas
-        binaries += package_binaries
-        hiddenimports += package_hiddenimports
+# faster-whisper imports its decoder, tokenizer, VAD, CTranslate2 and PyAV
+# layers dynamically.  Explicitly include only the modules exercised by MARS,
+# plus their data/DLLs; collect_all() would sweep in unrelated optional
+# scientific packages from the build environment.
+voice_runtime = (
+    "sounddevice", "faster_whisper", "ctranslate2", "av", "onnxruntime",
+    "tokenizers", "pyttsx3", "comtypes", "win32com",
+)
+if all(find_spec(package) is not None for package in voice_runtime):
+    hiddenimports += [
+        "sounddevice", "faster_whisper", "faster_whisper.audio",
+        "faster_whisper.feature_extractor", "faster_whisper.tokenizer",
+        "faster_whisper.transcribe", "faster_whisper.utils", "faster_whisper.vad",
+        "ctranslate2", "av", "onnxruntime", "tokenizers", "numpy",
+        "pyttsx3", "pyttsx3.drivers.sapi5", "comtypes", "win32com.client",
+    ]
+    for package in ("faster_whisper", "ctranslate2", "av", "onnxruntime", "tokenizers", "numpy", "pyttsx3", "comtypes", "win32com"):
+        datas += collect_data_files(package)
+        binaries += collect_dynamic_libs(package)
 
 a = Analysis(
     ["../mars/desktop/launcher.py"],
@@ -40,7 +53,11 @@ a = Analysis(
     hiddenimports=hiddenimports,
     hookspath=[], hooksconfig={}, runtime_hooks=[], excludes=[
         "webview.platforms.android", "webview.platforms.cocoa", "webview.platforms.gtk",
-        "webview.platforms.qt", "PIL", "numpy", "playwright",
+        "webview.platforms.qt", "PIL", "playwright",
+        # PyAV exposes optional analysis/ML integration points. MARS only uses
+        # it to decode audio for faster-whisper, so do not bundle these unused
+        # heavyweight packages if they happen to be present in the build env.
+        "pandas", "scipy", "torch", "matplotlib", "IPython",
     ], noarchive=False,
 )
 pyz = PYZ(a.pure)

@@ -26,6 +26,7 @@ from mars.service import BackgroundService
 from mars.notifications import NotificationManager
 from datetime import datetime, timezone
 from mars.voice import LocalAcousticSpeakerVerifier, VoicePipelineError, create_voice_pipeline
+from mars.voice.local import FasterWhisperSpeechToText, SoundDeviceMicrophone, WindowsLocalTextToSpeech
 from mars.voice.cli import voice_status
 from mars.voice.startup import disable_startup, enable_startup, startup_launcher_path
 from mars.vision import MockVisionProvider, VisionLimits, VisionPermission, VisionService
@@ -392,6 +393,28 @@ def run_voice_command(agent: MARSAgent, parts: list[str], settings: Settings) ->
         LocalAcousticSpeakerVerifier(settings.speaker_profile_path, threshold=settings.speaker_verification_threshold).clear_owner_voice()  # type: ignore[arg-type]
         print("Owner voice profile removed")
         return 0
+    if operation == "diagnose":
+        # This is deliberately a readiness check: it opens no recording
+        # stream, captures no audio, and never sends text to an LLM.
+        try:
+            microphone = SoundDeviceMicrophone(
+                max_duration=settings.max_voice_recording_seconds,
+                max_audio_bytes=settings.max_voice_audio_bytes,
+                device=settings.voice_microphone_device,
+            )
+            microphone.start(); microphone.stop()
+            FasterWhisperSpeechToText(settings.stt_model, max_audio_bytes=settings.max_voice_audio_bytes, language=settings.voice_language, allow_model_download=settings.stt_allow_model_download)._get_model()
+            WindowsLocalTextToSpeech(settings.tts_voice)._get_engine()
+            verifier = LocalAcousticSpeakerVerifier(settings.speaker_profile_path, threshold=settings.speaker_verification_threshold)  # type: ignore[arg-type]
+            print(json.dumps({
+                "microphone": "ready", "stt": "ready", "tts": "ready",
+                "wake_word": settings.wake_word, "owner_voice_enrolled": verifier.is_enrolled(),
+                "local_llm_configured": bool(settings.local_model),
+            }, indent=2))
+            return 0
+        except (ValueError, RuntimeError) as error:
+            print(f"Voice diagnostic error: {error}", file=sys.stderr)
+            return 2
     try:
         pipeline = create_voice_pipeline(
             settings,
@@ -412,7 +435,7 @@ def run_voice_command(agent: MARSAgent, parts: list[str], settings: Settings) ->
             finally: pipeline.microphone.stop()
             LocalAcousticSpeakerVerifier(settings.speaker_profile_path, threshold=settings.speaker_verification_threshold).enroll_owner_voice(samples)  # type: ignore[arg-type]
             print("Owner voice enrolled locally; raw recordings were discarded")
-        else: print("Error: voice operation must be status, test, wake-test, enroll, or clear-owner"); return 2
+        else: print("Error: voice operation must be status, diagnose, test, wake-test, enroll, or clear-owner"); return 2
         return 0
     except (ValueError, VoicePipelineError, RuntimeError) as error:
         print(f"Voice error: {error}", file=sys.stderr)

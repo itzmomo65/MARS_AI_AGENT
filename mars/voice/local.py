@@ -79,19 +79,23 @@ class FasterWhisperSpeechToText:
 
     name = "local_whisper"
 
-    def __init__(self, model: str, *, max_audio_bytes: int = 10_000_000, language: str | None = None) -> None:
+    def __init__(self, model: str, *, max_audio_bytes: int = 10_000_000, language: str | None = None, allow_model_download: bool = False) -> None:
         if not model.strip():
             raise ValueError("STT model cannot be empty")
         self.model_name = model
         self.max_audio_bytes = max_audio_bytes
         self.language = language
+        self.allow_model_download = allow_model_download
         self._model = None
 
     def _get_model(self):
         if self._model is None:
             try:
                 whisper = import_module("faster_whisper")
-                self._model = whisper.WhisperModel(self.model_name, device="cpu", compute_type="int8")
+                self._model = whisper.WhisperModel(
+                    self.model_name, device="cpu", compute_type="int8",
+                    local_files_only=not self.allow_model_download,
+                )
             except ImportError as error:
                 raise LocalVoiceError("Local STT requires the optional 'voice' extra") from error
             except Exception as error:

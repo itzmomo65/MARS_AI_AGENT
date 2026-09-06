@@ -16,3 +16,4 @@ packaging-debug*/
 packaging-final*/
 voice-package*/
 voice-package*.log
+voice-*.log

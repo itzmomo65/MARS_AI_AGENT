@@ -442,7 +442,28 @@ For real hands-free use, install the optional local runtime before packaging:
 `faster-whisper`, and `pyttsx3`; configure a locally available Whisper model
 via `MARS_STT_MODEL`, a local LLM via `MARS_LOCAL_MODEL`, and the normal
 Windows input/output devices. The packaged executable only includes optional
-voice modules when they are present at packaging time; models are not embedded
-or downloaded automatically. In this checkout those optional packages are not
-installed, so enrollment and actual microphone/STT/TTS operation require that
-owner-controlled setup step.
+voice modules and their direct native CPU/Windows dependencies when they are
+present at packaging time; models are not embedded. The first configured
+faster-whisper model download is explicit when `voice diagnose` or voice use
+initializes it only if `MARS_STT_ALLOW_MODEL_DOWNLOAD=true`; model data then
+remains in the normal local Hugging Face cache. The default is cache-only and
+does not make speech-runtime network requests.
+
+Use the non-recording readiness check before enrollment:
+
+```powershell
+python -m mars voice diagnose
+python -m mars llm status
+```
+
+`voice diagnose` verifies the selected microphone can be opened, initializes
+the configured local Whisper model, and initializes the installed Windows SAPI
+voice. It does not capture or save audio and does not contact an LLM. A fully
+hands-free loop additionally requires an explicit owner enrollment and a
+configured reachable `MARS_LOCAL_MODEL`. Rebuild the packaged executable only
+after `.[voice]` is installed:
+
+```powershell
+cd desktop/frontend; npm run build; cd ../..
+python -m PyInstaller --noconfirm --workpath voice-package-work --distpath voice-package-output packaging/mars-desktop.spec
+```
