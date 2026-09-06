@@ -6,6 +6,7 @@ from mars.voice.interfaces import (
     MockSpeechToText,
     MockTextToSpeech,
     SimpleWakeWordDetector,
+    TranscriptionWakeWordDetector,
     SpeechToTextProvider,
     TextToSpeechProvider,
     VoiceInput,
@@ -14,11 +15,14 @@ from mars.voice.interfaces import (
 from mars.voice.pipeline import VoicePipeline, VoicePipelineError
 from mars.voice.factory import create_voice_pipeline
 from mars.voice.local import FasterWhisperSpeechToText, LocalVoiceError, SoundDeviceMicrophone, WindowsLocalTextToSpeech
+from mars.voice.speaker import LocalAcousticSpeakerVerifier, SpeakerVerification, SpeakerVerifier
+from mars.voice.handsfree import HandsFreeState, HandsFreeVoiceService
 
 __all__ = [
     "AudioChunk", "MicrophoneState", "MockSpeechToText", "MockTextToSpeech",
-    "SpeechToTextProvider", "TextToSpeechProvider", "VoiceInput", "SimpleWakeWordDetector",
+    "SpeechToTextProvider", "TextToSpeechProvider", "VoiceInput", "SimpleWakeWordDetector", "TranscriptionWakeWordDetector",
     "VoicePipeline", "VoicePipelineError", "WakeWordDetector",
     "create_voice_pipeline", "FasterWhisperSpeechToText", "LocalVoiceError",
     "SoundDeviceMicrophone", "WindowsLocalTextToSpeech",
+    "HandsFreeState", "HandsFreeVoiceService", "LocalAcousticSpeakerVerifier", "SpeakerVerification", "SpeakerVerifier",
 ]

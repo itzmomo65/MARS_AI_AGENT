@@ -22,7 +22,7 @@ from mars.notifications import NotificationManager
 from mars.tasks.manager import TaskLimits
 from mars.tools.builtin import create_default_registry
 from mars.vision import MockVisionProvider, VisionLimits, VisionPermission, VisionService
-from mars.voice import create_voice_pipeline
+from mars.voice import LocalAcousticSpeakerVerifier, create_voice_pipeline
 from mars.windows import WindowsAgent
 from mars.windows.agent import WindowsLimits
 
@@ -35,6 +35,7 @@ class MarsApplication:
         self.agent = agent
         self.providers = providers
         self.tasks = tasks
+        self.hands_free_error: str | None = None
         self.workflows, self.scheduler, self.service = workflows, scheduler, service
 
     def status(self) -> dict[str, Any]:
@@ -53,13 +54,18 @@ class MarsApplication:
         return [] if not self.service else self.service.notifications.list()
 
     def voice_status(self) -> dict[str, Any]:
+        verifier = LocalAcousticSpeakerVerifier(self.settings.speaker_profile_path, threshold=self.settings.speaker_verification_threshold)  # type: ignore[arg-type]
         return {
             "enabled": self.settings.voice_enabled,
-            "microphone": "ready" if self.settings.voice_enabled else "disabled",
+            "microphone": "error" if self.hands_free_error else ("ready" if self.settings.voice_enabled else "disabled"),
             "stt": self.settings.stt_provider,
             "tts": self.settings.tts_provider,
             "wake_word": self.settings.wake_word,
             "wake_word_active": False,
+            "hands_free": self.settings.hands_free_enabled,
+            "owner_voice": "enrolled" if verifier.is_enrolled() else "not_enrolled",
+            "speaker_verification": "ready",
+            "hands_free_error": self.hands_free_error,
         }
 
     def chat(self, message: str) -> dict[str, str]:

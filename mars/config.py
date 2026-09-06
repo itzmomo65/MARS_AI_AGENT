@@ -40,7 +40,7 @@ class Settings:
     windows_max_ui_input_length: int = 1_000
     windows_ui_action_timeout_seconds: float = 10.0
     voice_enabled: bool = False
-    wake_word: str = "Hey MARS"
+    wake_word: str = "ARISE"
     stt_provider: str = "local"
     stt_model: str = "base"
     tts_provider: str = "local"
@@ -51,6 +51,10 @@ class Settings:
     voice_silence_timeout: float = 2.0
     max_voice_recording_seconds: float = 30.0
     max_voice_audio_bytes: int = 10_000_000
+    hands_free_enabled: bool = False
+    hands_free_listen_seconds: float = 2.0
+    speaker_verification_threshold: float = 0.90
+    speaker_profile_path: Path | None = None
     vision_enabled: bool = False
     max_image_bytes: int = 5_000_000
     max_image_width: int = 4096
@@ -131,7 +135,7 @@ class Settings:
             windows_max_ui_input_length=int(os.getenv("MARS_WINDOWS_MAX_UI_INPUT_LENGTH", "1000")),
             windows_ui_action_timeout_seconds=float(os.getenv("MARS_WINDOWS_UI_ACTION_TIMEOUT_SECONDS", "10")),
             voice_enabled=os.getenv("MARS_VOICE_ENABLED", "false").lower() in {"1", "true", "yes"},
-            wake_word=os.getenv("MARS_WAKE_WORD", "Hey MARS"),
+            wake_word=os.getenv("MARS_WAKE_WORD", "ARISE"),
             stt_provider=os.getenv("MARS_STT_PROVIDER", "local"),
             stt_model=os.getenv("MARS_STT_MODEL", "base"),
             tts_provider=os.getenv("MARS_TTS_PROVIDER", "local"),
@@ -142,6 +146,10 @@ class Settings:
             voice_silence_timeout=float(os.getenv("MARS_VOICE_SILENCE_TIMEOUT", "2")),
             max_voice_recording_seconds=float(os.getenv("MARS_MAX_VOICE_RECORDING_SECONDS", "30")),
             max_voice_audio_bytes=int(os.getenv("MARS_MAX_VOICE_AUDIO_BYTES", "10000000")),
+            hands_free_enabled=os.getenv("MARS_HANDS_FREE_ENABLED", "false").lower() in {"1", "true", "yes"},
+            hands_free_listen_seconds=float(os.getenv("MARS_HANDS_FREE_LISTEN_SECONDS", "2")),
+            speaker_verification_threshold=float(os.getenv("MARS_SPEAKER_VERIFICATION_THRESHOLD", "0.90")),
+            speaker_profile_path=Path(os.getenv("MARS_SPEAKER_PROFILE_PATH")) if os.getenv("MARS_SPEAKER_PROFILE_PATH") else data_dir / "owner_voice_profile.json",
             vision_enabled=os.getenv("MARS_VISION_ENABLED", "false").lower() in {"1", "true", "yes"},
             max_image_bytes=int(os.getenv("MARS_MAX_IMAGE_BYTES", "5000000")),
             max_image_width=int(os.getenv("MARS_MAX_IMAGE_WIDTH", "4096")),

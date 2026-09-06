@@ -25,8 +25,9 @@ from mars.scheduler import SQLiteSchedulerStore, SchedulerService
 from mars.service import BackgroundService
 from mars.notifications import NotificationManager
 from datetime import datetime, timezone
-from mars.voice import VoicePipelineError, create_voice_pipeline
+from mars.voice import LocalAcousticSpeakerVerifier, VoicePipelineError, create_voice_pipeline
 from mars.voice.cli import voice_status
+from mars.voice.startup import disable_startup, enable_startup, startup_launcher_path
 from mars.vision import MockVisionProvider, VisionLimits, VisionPermission, VisionService
 from mars.windows import WindowsAgent
 from mars.windows.agent import WindowsLimits
@@ -381,11 +382,16 @@ def run_llm_command(manager: ProviderManager, parts: list[str]) -> int:
 
 def run_voice_command(agent: MARSAgent, parts: list[str], settings: Settings) -> int:
     if len(parts) < 2 or parts[1] == "status":
-        print(voice_status(settings.voice_enabled, settings.wake_word, settings.stt_provider, settings.tts_provider))
+        verifier = LocalAcousticSpeakerVerifier(settings.speaker_profile_path, threshold=settings.speaker_verification_threshold)  # type: ignore[arg-type]
+        print(voice_status(settings.voice_enabled, settings.wake_word, settings.stt_provider, settings.tts_provider, hands_free=settings.hands_free_enabled, enrolled=verifier.is_enrolled()))
         return 0
-    if parts[1] != "test":
-        print(f"Error: unknown voice operation: {parts[1]}")
-        return 2
+    operation = parts[1]
+    # Removing the local profile must remain possible even if optional audio
+    # packages are not installed or an audio device is unavailable.
+    if operation == "clear-owner":
+        LocalAcousticSpeakerVerifier(settings.speaker_profile_path, threshold=settings.speaker_verification_threshold).clear_owner_voice()  # type: ignore[arg-type]
+        print("Owner voice profile removed")
+        return 0
     try:
         pipeline = create_voice_pipeline(
             settings,
@@ -397,11 +403,29 @@ def run_voice_command(agent: MARSAgent, parts: list[str], settings: Settings) ->
                 max_result_size=settings.max_tool_result_size,
             ).message.content,
         )
-        print(pipeline.push_to_talk())
+        if operation == "test": print(pipeline.push_to_talk())
+        elif operation == "wake-test": print(pipeline.wake_word_push_to_talk())
+        elif operation == "enroll":
+            if not settings.voice_enabled: raise ValueError("Set MARS_VOICE_ENABLED=true before enrollment")
+            pipeline.enable(); pipeline.microphone.start()
+            try: samples = [pipeline.microphone.capture(settings.speech_timeout) for _ in range(3)]
+            finally: pipeline.microphone.stop()
+            LocalAcousticSpeakerVerifier(settings.speaker_profile_path, threshold=settings.speaker_verification_threshold).enroll_owner_voice(samples)  # type: ignore[arg-type]
+            print("Owner voice enrolled locally; raw recordings were discarded")
+        else: print("Error: voice operation must be status, test, wake-test, enroll, or clear-owner"); return 2
         return 0
     except (ValueError, VoicePipelineError, RuntimeError) as error:
         print(f"Voice error: {error}", file=sys.stderr)
         return 2
+
+
+def run_startup_command(parts: list[str]) -> int:
+    operation = parts[1] if len(parts) > 1 else "status"
+    if operation == "status": print(json.dumps({"enabled": startup_launcher_path().exists(), "launcher": str(startup_launcher_path())}, indent=2)); return 0
+    if operation == "enable":
+        path = enable_startup(parts[2] if len(parts) > 2 else None); print(json.dumps({"enabled": True, "launcher": str(path)}, indent=2)); return 0
+    if operation == "disable": print(json.dumps({"disabled": disable_startup()}, indent=2)); return 0
+    print("Error: startup operation must be status, enable [MARS.exe], or disable"); return 2
 
 
 def main() -> int:
@@ -425,6 +449,8 @@ def main() -> int:
         from mars.desktop import serve
         serve()
         return 0
+    if args.command and args.command[0] == "startup":
+        return run_startup_command(args.command)
     if args.command and args.command[0] == "voice" and len(args.command) <= 1:
         print(voice_status(settings.voice_enabled, settings.wake_word, settings.stt_provider, settings.tts_provider))
         return 0

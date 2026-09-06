@@ -413,3 +413,36 @@ Notifications are local, bounded status summaries for reminders, completed or fa
 For the next month, use `python -m mars health`, `service health`, `task list`, `workflow list`, and `schedule list` before and after notable runs. Observe attended voice and false wake activations, response and memory usefulness, task/workflow/schedule reliability, notifications, browser and screen behavior, confirmation usability, resource use, crashes, slow responses, and failures. No telemetry is collected automatically.
 
 The React/Vite UI remains a loopback client: start the backend with `python -m mars desktop serve`, then run `npm run dev` from `desktop/frontend`; `python -m mars.desktop.launcher` opens the built local UI in the optional native WebView shell. Build the slim Windows executable after `npm run build` with `python -m PyInstaller --noconfirm --clean packaging/mars-desktop.spec`; validate it non-interactively with `dist/MARS.exe --smoke-test`. The recipe includes only the Windows WebView path, not optional voice, browser automation, or vision dependencies. The API binds only to loopback and exposes no shell, arbitrary-file, or credential endpoints.
+
+## Owner voice and ARISE hands-free mode
+
+`ARISE` is the configurable default wake word. Hands-free mode is off until the
+owner explicitly enrolls three local samples: set `MARS_VOICE_ENABLED=true`,
+configure the local voice extra and models, then run `python -m mars voice
+enroll`. The profile is a small derived acoustic feature vector at
+`MARS_SPEAKER_PROFILE_PATH` (default `data/owner_voice_profile.json`); raw
+recordings and transcripts are never retained. Remove it with `python -m mars
+voice clear-owner`.
+
+The local acoustic verifier compares the wake sample to the enrolled profile
+before a command is captured. It is probabilistic, not perfect biometric
+security: tune `MARS_SPEAKER_VERIFICATION_THRESHOLD` and retain the existing
+tool confirmation boundary. No LLM authorizes identity.
+
+To create a transparent, user-level startup entry for a packaged executable,
+run `python -m mars startup enable <path-to-MARS.exe>`; it creates the visible,
+removable Startup-folder file `MARS Hands-Free.cmd`. Inspect or remove it with
+`mars startup status` / `mars startup disable`. It launches MARS with
+`--hands-free`, which uses transient bounded microphone chunks only while the
+application is running. It never installs a service, changes UAC, or starts
+without this explicit configuration.
+
+For real hands-free use, install the optional local runtime before packaging:
+`python -m pip install .[voice]`. This supplies `sounddevice`,
+`faster-whisper`, and `pyttsx3`; configure a locally available Whisper model
+via `MARS_STT_MODEL`, a local LLM via `MARS_LOCAL_MODEL`, and the normal
+Windows input/output devices. The packaged executable only includes optional
+voice modules when they are present at packaging time; models are not embedded
+or downloaded automatically. In this checkout those optional packages are not
+installed, so enrollment and actual microphone/STT/TTS operation require that
+owner-controlled setup step.

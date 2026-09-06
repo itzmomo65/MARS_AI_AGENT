@@ -72,3 +72,14 @@ class SimpleWakeWordDetector:
         except UnicodeDecodeError:
             return False
         return self.wake_word in text.casefold()
+
+
+class TranscriptionWakeWordDetector:
+    """Local-STT wake detector for actual microphone PCM; no audio is stored."""
+    def __init__(self, wake_word: str, stt: SpeechToTextProvider) -> None:
+        if not wake_word.strip():
+            raise ValueError("wake_word cannot be empty")
+        self.wake_word, self.stt = wake_word.casefold(), stt
+
+    def detect(self, audio: AudioChunk) -> bool:
+        return self.wake_word in self.stt.transcribe(audio).casefold()

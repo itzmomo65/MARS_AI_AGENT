@@ -2,17 +2,22 @@
 
 from threading import Thread
 import argparse
+from dataclasses import replace
 from urllib.request import urlopen
 import webbrowser
 
+from mars.desktop.application import create_application
 from mars.desktop.server import create_server
+from mars.voice import HandsFreeVoiceService, LocalAcousticSpeakerVerifier, VoicePipelineError, create_voice_pipeline
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Launch the local MARS desktop shell")
     parser.add_argument("--smoke-test", action="store_true", help="Verify the bundled loopback API and UI assets without opening a window")
+    parser.add_argument("--hands-free", action="store_true", help="Start the enrolled, local ARISE listener after opening MARS")
     args = parser.parse_args(argv)
-    server = create_server(port=0)
+    application = create_application()
+    server = create_server(application, port=0)
     thread = Thread(target=server.serve_forever, name="mars-loopback-api", daemon=True)
     thread.start()
     url = f"http://127.0.0.1:{server.server_address[1]}/"
@@ -26,6 +31,19 @@ def main(argv: list[str] | None = None) -> int:
                     raise RuntimeError("MARS desktop asset smoke test failed")
             print("MARS desktop smoke test passed")
             return 0
+        hands_free = None
+        if args.hands_free:
+            settings = replace(application.settings, hands_free_enabled=True, voice_enabled=True)
+            application.settings = settings
+            try:
+                pipeline = create_voice_pipeline(settings, lambda text: application.chat(text)["message"])
+                verifier = LocalAcousticSpeakerVerifier(settings.speaker_profile_path, threshold=settings.speaker_verification_threshold)  # type: ignore[arg-type]
+                hands_free = HandsFreeVoiceService(pipeline, verifier, enabled=True, listen_seconds=settings.hands_free_listen_seconds)
+                hands_free.start()
+            except (ValueError, RuntimeError, VoicePipelineError) as error:
+                # Startup remains visible and removable even on a machine that
+                # has not installed the explicitly optional local voice stack.
+                application.hands_free_error = str(error)
         try:
             # pywebview's Windows host dynamically imports ``clr``. Import it
             # here as well so frozen builds include pythonnet's extension and
@@ -39,6 +57,7 @@ def main(argv: list[str] | None = None) -> int:
             webview.create_window("MARS", url, width=1200, height=800, min_size=(900, 600))
             webview.start()
     finally:
+        if 'hands_free' in locals() and hands_free is not None: hands_free.stop()
         server.shutdown(); server.server_close()
     return 0
 

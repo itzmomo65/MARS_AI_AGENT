@@ -1,0 +1,112 @@
+"""Local speaker-verification boundary with no raw-audio persistence.
+
+This is a lightweight acoustic verifier, not a replacement for a dedicated
+biometric-security product. It derives a normalized feature vector from PCM
+audio, stores only its averaged representation, and compares future samples
+with a configurable cosine threshold.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+import json
+import math
+from pathlib import Path
+from typing import Protocol
+
+from mars.voice.interfaces import AudioChunk
+
+
+@dataclass(frozen=True)
+class SpeakerVerification:
+    verified: bool
+    score: float
+    reason: str
+
+
+class SpeakerVerifier(Protocol):
+    def enroll_owner_voice(self, samples: list[AudioChunk]) -> None: ...
+    def verify_speaker(self, audio: AudioChunk) -> SpeakerVerification: ...
+    def is_enrolled(self) -> bool: ...
+    def clear_owner_voice(self) -> None: ...
+
+
+class LocalAcousticSpeakerVerifier:
+    """Offline, dependency-free acoustic-profile verifier.
+
+    The profile is deliberately limited to derived numeric features. It has no
+    recordings, transcripts, names, or cloud calls. Thresholds must be tuned
+    conservatively because this is probabilistic biometric matching.
+    """
+    version = 1
+
+    def __init__(self, profile_path: str | Path | None = None, *, threshold: float = 0.90, minimum_samples: int = 3) -> None:
+        if not 0.0 < threshold <= 1.0 or minimum_samples < 2:
+            raise ValueError("Speaker verification threshold or sample count is invalid")
+        self.profile_path = Path(profile_path or "data/owner_voice_profile.json")
+        self.threshold, self.minimum_samples = threshold, minimum_samples
+
+    def enroll_owner_voice(self, samples: list[AudioChunk]) -> None:
+        if len(samples) < self.minimum_samples:
+            raise ValueError(f"At least {self.minimum_samples} voice samples are required")
+        vectors = [self._embedding(sample) for sample in samples]
+        average = [sum(items) / len(items) for items in zip(*vectors)]
+        profile = self._normalize(average)
+        self.profile_path.parent.mkdir(parents=True, exist_ok=True)
+        self.profile_path.write_text(json.dumps({"version": self.version, "embedding": profile}, separators=(",", ":")), encoding="utf-8")
+
+    def verify_speaker(self, audio: AudioChunk) -> SpeakerVerification:
+        profile = self._profile()
+        if profile is None:
+            return SpeakerVerification(False, 0.0, "Owner voice is not enrolled")
+        candidate = self._embedding(audio)
+        score = max(-1.0, min(1.0, sum(left * right for left, right in zip(profile, candidate))))
+        return SpeakerVerification(score >= self.threshold, score, "verified" if score >= self.threshold else "voice did not meet the owner threshold")
+
+    def is_enrolled(self) -> bool:
+        return self._profile() is not None
+
+    def clear_owner_voice(self) -> None:
+        if self.profile_path.exists():
+            self.profile_path.unlink()
+
+    def _profile(self) -> list[float] | None:
+        try:
+            value = json.loads(self.profile_path.read_text(encoding="utf-8"))
+            embedding = value.get("embedding")
+            if value.get("version") != self.version or not isinstance(embedding, list) or len(embedding) != 8:
+                return None
+            return self._normalize([float(item) for item in embedding])
+        except (OSError, ValueError, TypeError, json.JSONDecodeError):
+            return None
+
+    @staticmethod
+    def _embedding(audio: AudioChunk) -> list[float]:
+        if audio.sample_rate <= 0 or len(audio.data) < 640 or len(audio.data) % 2:
+            raise ValueError("Audio sample is invalid or too short for speaker verification")
+        samples = [int.from_bytes(audio.data[index:index + 2], "little", signed=True) / 32768.0 for index in range(0, len(audio.data), 2)]
+        # Frame-level energy, dynamics, zero-crossing rate, and short-lag
+        # autocorrelation capture voice characteristics without saving audio.
+        frame = max(160, audio.sample_rate // 50)
+        energies, crossings, dynamics, correlations = [], [], [], []
+        for start in range(0, len(samples) - frame + 1, frame):
+            values = samples[start:start + frame]
+            energy = sum(value * value for value in values) / len(values)
+            energies.append(math.log(energy + 1e-8))
+            crossings.append(sum((values[i - 1] >= 0) != (values[i] >= 0) for i in range(1, len(values))) / len(values))
+            dynamics.append(sum(abs(values[i] - values[i - 1]) for i in range(1, len(values))) / len(values))
+            lag = min(max(1, audio.sample_rate // 200), len(values) // 2)
+            denom = sum(value * value for value in values) + 1e-8
+            correlations.append(sum(values[i] * values[i - lag] for i in range(lag, len(values))) / denom)
+        if len(energies) < 2 or max(energies) - min(energies) < 0.02:
+            raise ValueError("Audio contains insufficient speech variation")
+        mean = lambda values: sum(values) / len(values)
+        variance = lambda values: mean([(value - mean(values)) ** 2 for value in values])
+        return LocalAcousticSpeakerVerifier._normalize([mean(energies), variance(energies), mean(crossings), variance(crossings), mean(dynamics), variance(dynamics), mean(correlations), variance(correlations)])
+
+    @staticmethod
+    def _normalize(values: list[float]) -> list[float]:
+        magnitude = math.sqrt(sum(value * value for value in values))
+        if magnitude <= 1e-12:
+            raise ValueError("Speaker representation is invalid")
+        return [value / magnitude for value in values]
