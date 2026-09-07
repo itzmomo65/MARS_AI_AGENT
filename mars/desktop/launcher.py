@@ -61,6 +61,7 @@ def main(argv: list[str] | None = None) -> int:
                 verifier = LocalAcousticSpeakerVerifier(settings.speaker_profile_path, threshold=settings.speaker_verification_threshold)  # type: ignore[arg-type]
                 hands_free = HandsFreeVoiceService(pipeline, verifier, enabled=True, listen_seconds=settings.hands_free_listen_seconds)
                 hands_free.start()
+                application.hands_free_service = hands_free
             except (ValueError, RuntimeError, VoicePipelineError) as error:
                 # Startup remains visible and removable even on a machine that
                 # has not installed the explicitly optional local voice stack.

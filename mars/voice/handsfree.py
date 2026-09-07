@@ -71,6 +71,10 @@ class HandsFreeVoiceService:
                 self.pipeline._process_audio(command)
                 self.state = HandsFreeState.READY
             except (VoicePipelineError, ValueError, RuntimeError) as error:
-                self.pipeline.microphone.stop(); self.last_error = str(error)[:300]; self.state = HandsFreeState.ERROR
-                logger.warning("MARS hands-free voice stopped: %s", self.last_error)
-                return
+                # A missed command or a transient local provider/device error
+                # must not silently disable the attended wake listener.  No
+                # audio is retained; the next bounded wake window starts fresh.
+                self.pipeline.microphone.stop(); self.last_error = str(error)[:300]
+                self.pipeline.state = MicrophoneState.READY
+                self.state = HandsFreeState.READY
+                logger.warning("MARS hands-free voice cycle failed; returning to wake wait: %s", self.last_error)

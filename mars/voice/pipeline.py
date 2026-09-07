@@ -1,5 +1,6 @@
 """Attended voice pipeline with explicit microphone and wake-word gates."""
 
+import logging
 from typing import Callable
 
 from mars.voice.interfaces import (
@@ -14,6 +15,9 @@ from mars.voice.interfaces import (
 
 class VoicePipelineError(RuntimeError):
     pass
+
+
+logger = logging.getLogger(__name__)
 
 
 class VoicePipeline:
@@ -36,6 +40,7 @@ class VoicePipeline:
         self.on_text = on_text
         self.speech_timeout = speech_timeout
         self.silence_timeout = silence_timeout
+        self.last_transcription: str | None = None
         if speech_timeout <= 0 or silence_timeout <= 0:
             raise ValueError("Voice timeouts must be positive")
         self.state = MicrophoneState.READY if enabled else MicrophoneState.DISABLED
@@ -52,12 +57,20 @@ class VoicePipeline:
             raise VoicePipelineError("Microphone is disabled")
         self.state = MicrophoneState.LISTENING
         try:
+            logger.info("MIC_OPEN")
             self.microphone.start()
-            audio = self.microphone.capture(self.speech_timeout)
-            return self._process_audio(audio)
         except Exception as error:
+            self._stage_error("MIC_OPEN", "Microphone stream could not be opened", error)
+        try:
+            logger.info("MIC_RECORD_START")
+            audio = self.microphone.capture(self.speech_timeout)
+            logger.info("MIC_RECORD_END")
+            return self._process_audio(audio)
+        except VoicePipelineError:
             self.state = MicrophoneState.ERROR
-            raise VoicePipelineError("Voice input failed") from error
+            raise
+        except Exception as error:
+            self._stage_error("MIC_RECORD", "Microphone recording failed", error)
         finally:
             self.microphone.stop()
             if self.state != MicrophoneState.ERROR:
@@ -78,17 +91,22 @@ class VoicePipeline:
             raise VoicePipelineError("Microphone is disabled")
         self.state = MicrophoneState.LISTENING
         try:
+            logger.info("MIC_OPEN")
             self.microphone.start()
+            logger.info("MIC_RECORD_START")
             wake_audio = self.microphone.capture(self.speech_timeout)
+            logger.info("MIC_RECORD_END")
             if not self.wake_word.detect(wake_audio):
                 raise VoicePipelineError("Wake word was not detected")
+            logger.info("MIC_RECORD_START")
             command_audio = self.microphone.capture(self.speech_timeout)
+            logger.info("MIC_RECORD_END")
             return self._process_audio(command_audio)
         except VoicePipelineError:
+            self.state = MicrophoneState.ERROR
             raise
         except Exception as error:
-            self.state = MicrophoneState.ERROR
-            raise VoicePipelineError("Voice input failed") from error
+            self._stage_error("MIC_RECORD", "Microphone recording or wake detection failed", error)
         finally:
             self.microphone.stop()
             if self.state != MicrophoneState.ERROR:
@@ -96,9 +114,37 @@ class VoicePipeline:
 
     def _process_audio(self, audio: AudioChunk) -> str:
         self.state = MicrophoneState.PROCESSING
-        text = self.stt.transcribe(audio).strip()
+        logger.info("AUDIO_VALIDATION")
+        if not audio.data or audio.sample_rate <= 0:
+            raise VoicePipelineError("Audio validation failed: no usable microphone audio was captured")
+        try:
+            logger.info("STT_START")
+            text = self.stt.transcribe(audio).strip()
+            logger.info("STT_END")
+        except Exception as error:
+            self._stage_error("STT", "Speech transcription failed", error)
         if not text:
-            raise VoicePipelineError("No speech detected")
-        response = self.on_text(text)
-        self.tts.speak(response)
+            logger.warning("AUDIO_VALIDATION failed: no speech detected")
+            raise VoicePipelineError("No speech detected. Speak while the recording indicator is active and try again.")
+        self.last_transcription = text
+        try:
+            logger.info("LLM_START")
+            response = self.on_text(text)
+            logger.info("LLM_END")
+        except Exception as error:
+            self._stage_error("LLM", "Local model response failed", error)
+        try:
+            logger.info("TTS_START")
+            self.tts.speak(response)
+            logger.info("TTS_END")
+        except Exception as error:
+            self._stage_error("TTS", "Text-to-speech playback failed", error)
         return response
+
+    def _stage_error(self, stage: str, description: str, error: Exception) -> None:
+        # Stage names and sanitized exception text aid local diagnosis without
+        # logging microphone bytes, transcripts, profiles, or credentials.
+        detail = str(error).replace("\n", " ")[:240] or error.__class__.__name__
+        logger.warning("%s failed: %s", stage, detail)
+        self.state = MicrophoneState.ERROR
+        raise VoicePipelineError(f"{description}: {detail}") from error

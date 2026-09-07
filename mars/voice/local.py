@@ -17,6 +17,11 @@ class LocalVoiceError(RuntimeError):
     """Safe error for missing local voice capabilities or device failures."""
 
 
+def _failure_detail(error: Exception) -> str:
+    """Return one bounded diagnostic line without including audio or secrets."""
+    return (str(error).replace("\n", " ").strip() or error.__class__.__name__)[:240]
+
+
 class SoundDeviceMicrophone:
     """Bounded push-to-talk microphone backed by the optional sounddevice API."""
 
@@ -46,7 +51,7 @@ class SoundDeviceMicrophone:
         except LocalVoiceError:
             raise
         except Exception as error:
-            raise LocalVoiceError("Local microphone is unavailable") from error
+            raise LocalVoiceError(f"Local microphone is unavailable: {_failure_detail(error)}") from error
         self._started = True
 
     def stop(self) -> None:
@@ -68,7 +73,7 @@ class SoundDeviceMicrophone:
         except LocalVoiceError:
             raise
         except Exception as error:
-            raise LocalVoiceError("Local microphone recording failed") from error
+            raise LocalVoiceError(f"Local microphone recording failed: {_failure_detail(error)}") from error
         if not data or len(data) > self.max_audio_bytes:
             raise LocalVoiceError("Captured audio is invalid or exceeds the size limit")
         return AudioChunk(data=data, sample_rate=self.sample_rate)
@@ -99,7 +104,7 @@ class FasterWhisperSpeechToText:
             except ImportError as error:
                 raise LocalVoiceError("Local STT requires the optional 'voice' extra") from error
             except Exception as error:
-                raise LocalVoiceError("Local STT model is unavailable") from error
+                raise LocalVoiceError(f"Local STT model is unavailable: {_failure_detail(error)}") from error
         return self._model
 
     @staticmethod
@@ -125,7 +130,7 @@ class FasterWhisperSpeechToText:
         except LocalVoiceError:
             raise
         except Exception as error:
-            raise LocalVoiceError("Local speech transcription failed") from error
+            raise LocalVoiceError(f"Local speech transcription failed: {_failure_detail(error)}") from error
 
 
 class WindowsLocalTextToSpeech:
@@ -147,7 +152,7 @@ class WindowsLocalTextToSpeech:
             except ImportError as error:
                 raise LocalVoiceError("Local TTS requires the optional 'voice' extra") from error
             except Exception as error:
-                raise LocalVoiceError("Local TTS engine is unavailable") from error
+                raise LocalVoiceError(f"Local TTS engine is unavailable: {_failure_detail(error)}") from error
             if self.voice != "default":
                 voices = self._engine.getProperty("voices")
                 selected = next((item for item in voices if self.voice in {getattr(item, "id", ""), getattr(item, "name", "")}), None)
@@ -168,4 +173,4 @@ class WindowsLocalTextToSpeech:
         except LocalVoiceError:
             raise
         except Exception as error:
-            raise LocalVoiceError("Local TTS playback failed") from error
+            raise LocalVoiceError(f"Local TTS playback failed: {_failure_detail(error)}") from error

@@ -74,7 +74,7 @@ class _Handler(BaseHTTPRequestHandler):
                 result = self.application.confirm_task(self.path.split("/")[3], body.get("approved"))
             elif self.path == "/api/llm/connect-openai": result = self.application.connect_openai()
             elif self.path == "/api/llm/disconnect-openai": result = self.application.disconnect_openai()
-            elif self.path == "/api/voice/test": result = {"message": self.application.voice_test()}
+            elif self.path == "/api/voice/test": result = self.application.voice_test()
             else:
                 self._send(404, {"error": "Not found"}); return
             self._send(200, result)
