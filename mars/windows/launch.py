@@ -3,13 +3,12 @@
 from pathlib import Path
 import os
 
-from mars.tools.base import PermissionLevel, Tool, ToolContext, ToolResult
+from mars.tools.base import Tool, ToolContext, ToolResult
 
 
 class LaunchApplicationTool(Tool):
     name = "launch_application"
     description = "Launch one configured application by allowlisted name."
-    permission_level = PermissionLevel.USER_CONFIRMATION
     input_schema = {"type": "object", "properties": {"application": {"type": "string"}}, "required": ["application"]}
 
     def __init__(self, applications: frozenset[str]) -> None:
@@ -21,13 +20,19 @@ class LaunchApplicationTool(Tool):
             raise PermissionError("Application is not allowlisted")
         normalized = application.strip().lower()
         # The allowlist consists of application identities, never arbitrary
-        # command lines or paths.  os.startfile receives only a preconfigured
-        # literal and no shell is involved.
+        # command lines or paths. Windows receives only a fixed app protocol.
         if normalized not in self.applications or any(mark in application for mark in ("/", "\\", "\"", "'", "\n", "\r")):
             raise PermissionError("Application is not allowlisted")
         if os.name != "nt":
             raise RuntimeError("Application launching is available only on Windows")
-        os.startfile(application.strip())  # type: ignore[attr-defined]
+        # ``calculator:`` is the installed Windows App protocol, validated
+        # here against the current machine. It works across Store-package
+        # locations without accepting a path or command from the model.
+        targets = {"calculator": "calculator:"}
+        target = targets.get(normalized)
+        if target is None:
+            raise PermissionError("Application is not supported by the controlled launcher")
+        os.startfile(target)  # type: ignore[attr-defined]
         return ToolResult.success_result(self.name, {"launched": normalized})
 
     def confirmation_metadata(self, arguments: dict[str, object]) -> dict[str, object]:

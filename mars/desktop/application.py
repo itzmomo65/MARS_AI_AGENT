@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 from dataclasses import asdict
+from threading import Lock, Thread
+from time import perf_counter
 from typing import Any
 
-from mars.browser import BrowserLimits, BrowserService, MockBrowserProvider
+from mars.browser import BrowserLimits, BrowserService, VisibleBrowserProvider
 from mars.config import Settings
 from mars.context import ContextAssembler, ContextPolicy, MemoryRetriever
 from mars.core.agent import MARSAgent
@@ -24,9 +26,11 @@ from mars.tasks.manager import TaskLimits
 from mars.tools.builtin import create_default_registry
 from mars.vision import MockVisionProvider, VisionLimits, VisionPermission, VisionService
 from mars.voice import LocalAcousticSpeakerVerifier, create_voice_pipeline
+from mars.voice.local import WindowsLocalTextToSpeech
 from mars.windows import WindowsAgent
 from mars.windows.agent import WindowsLimits
 from mars.paths import runtime_configuration_path
+from mars.intent import DesktopIntentRouter
 
 
 class MarsApplication:
@@ -40,9 +44,12 @@ class MarsApplication:
         self.hands_free_error: str | None = None
         self.hands_free_service: Any | None = None
         self.workflows, self.scheduler, self.service = workflows, scheduler, service
+        self._voice_pipeline: Any | None = None
+        self._tts_lock = Lock()
+        self.last_timing: dict[str, float | str] = {}
 
     def status(self) -> dict[str, Any]:
-        return {"llm": self.providers.status(), "configuration": {"runtime_config": str(runtime_configuration_path()), "local_endpoint": self.settings.local_base_url, "timeout": self.settings.llm_timeout}, "voice": self.voice_status(), "tasks": len(self.tasks.list()), "workflows": len(self.workflows.list()) if self.workflows else 0, "schedules": len(self.scheduler.list()) if self.scheduler else 0, "service": self.service.health().as_dict() if self.service else None}
+        return {"llm": self.providers.status(), "configuration": {"runtime_config": str(runtime_configuration_path()), "local_endpoint": self.settings.local_base_url, "timeout": self.settings.llm_timeout}, "voice": self.voice_status(), "tasks": len(self.tasks.list()), "workflows": len(self.workflows.list()) if self.workflows else 0, "schedules": len(self.scheduler.list()) if self.scheduler else 0, "service": self.service.health().as_dict() if self.service else None, "performance": self.last_timing}
 
     def health(self) -> dict[str, Any]:
         return self.status()
@@ -77,13 +84,52 @@ class MarsApplication:
             "speaker_verification": "ready",
             "hands_free_error": hands_free_error,
             "runtime_error_stage": error_stage,
+            "audio_diagnostics": dict(getattr(self._voice_pipeline, "last_audio_diagnostics", {})),
         }
 
-    def chat(self, message: str) -> dict[str, str]:
+    def _pipeline(self):
+        if self._voice_pipeline is None:
+            self._voice_pipeline = create_voice_pipeline(self.settings, lambda text: self.chat(text, speak=False)["message"])
+            self._voice_pipeline.enable()
+        return self._voice_pipeline
+
+    def chat(self, message: str, *, speak: bool = True) -> dict[str, str]:
         if not isinstance(message, str) or not message.strip() or len(message) > 8_000:
             raise ValueError("Chat message must be between 1 and 8000 characters")
-        response = self.agent.chat_with_tools(message)  # no frontend confirmation is authorization
-        return {"message": response.message.content, "provider": response.provider, "model": response.model}
+        started = perf_counter()
+        routed = DesktopIntentRouter(self.agent).route(message)
+        if routed is None:
+            response = self.agent.chat_with_tools(message)  # no frontend confirmation is authorization
+            result = {"message": response.message.content, "provider": response.provider, "model": response.model}
+            self.last_timing = {"route": "llm", "response_seconds": round(perf_counter() - started, 3)}
+        else:
+            result = {"message": routed.message, "provider": "mars_router", "model": "deterministic"}
+            self.last_timing = {"route": routed.tool, "response_seconds": round(routed.elapsed_seconds, 3)}
+        if speak and self.settings.voice_enabled:
+            tts_started = perf_counter()
+            tts = self._pipeline().tts
+            if isinstance(tts, WindowsLocalTextToSpeech):
+                # The desktop API is served by ThreadingHTTPServer. Native
+                # SAPI can block when its COM engine is created directly on a
+                # request thread, so serialize real speech on a dedicated
+                # worker while returning the UI response immediately.
+                Thread(target=self._speak_desktop_response, args=(tts, result["message"], tts_started), daemon=True, name="mars-tts").start()
+                self.last_timing["tts_dispatch_seconds"] = round(perf_counter() - tts_started, 3)
+            else:
+                tts.speak(result["message"])
+                self.last_timing["tts_seconds"] = round(perf_counter() - tts_started, 3)
+        return result
+
+    def _speak_desktop_response(self, tts: Any, message: str, started: float) -> None:
+        try:
+            with self._tts_lock:
+                tts.speak(message)
+            self.last_timing["tts_seconds"] = round(perf_counter() - started, 3)
+        except Exception as error:
+            # The text response remains valid; surface a safe stage-specific
+            # error through status without turning a completed chat into a
+            # failed HTTP request.
+            self.hands_free_error = f"Text-to-speech playback failed: {str(error).replace(chr(10), ' ')[:240]}"
 
     def create_task(self, request: str) -> dict[str, Any]:
         planner = LLMPlanner(self.agent.provider, self.agent.registry, PlanValidator(self.agent.registry))
@@ -123,7 +169,7 @@ class MarsApplication:
         return self.providers.status()
 
     def voice_test(self) -> dict[str, str]:
-        pipeline = create_voice_pipeline(self.settings, lambda text: self.chat(text)["message"])
+        pipeline = self._pipeline()
         response = pipeline.push_to_talk()
         return {"message": response, "transcription": pipeline.last_transcription or ""}
 
@@ -135,7 +181,7 @@ def create_application(settings: Settings | None = None) -> MarsApplication:
     filesystem = FilesystemService(settings.allowed_roots, FilesystemLimits(settings.max_file_read_size, settings.max_file_write_size, settings.max_directory_entries))
     windows = WindowsAgent(limits=WindowsLimits(max_processes=settings.max_directory_entries, max_windows=settings.max_directory_entries, clipboard_enabled=settings.windows_clipboard_enabled))
     vision = VisionService(MockVisionProvider(), permission=VisionPermission.ALLOWED if settings.vision_enabled else VisionPermission.DISABLED, limits=VisionLimits(settings.max_image_bytes, settings.max_image_width, settings.max_image_height, max_requests=settings.vision_max_requests, max_response_characters=settings.vision_max_response_characters, max_operation_seconds=settings.vision_timeout_seconds))
-    browser = BrowserService(MockBrowserProvider(), BrowserLimits(settings.max_browser_navigation, settings.max_browser_clicks, settings.max_browser_text_entries, max_extracted_text=settings.max_browser_extracted_text, max_operation_seconds=settings.browser_operation_timeout_seconds))
+    browser = BrowserService(VisibleBrowserProvider(), BrowserLimits(settings.max_browser_navigation, settings.max_browser_clicks, settings.max_browser_text_entries, max_extracted_text=settings.max_browser_extracted_text, max_operation_seconds=settings.browser_operation_timeout_seconds))
     memory = SQLiteMemoryStore(settings.data_dir / "mars.db")
     capabilities = (
         " Runtime capability facts supplied by MARS (not guesses): "
@@ -147,7 +193,14 @@ def create_application(settings: Settings | None = None) -> MarsApplication:
         "Do not describe MARS as text-only when local TTS is available. "
         "Voice replies are spoken only through the attended voice pipeline or an explicit local voice test."
     )
-    agent = MARSAgent(provider, create_default_registry(filesystem, windows, settings.allowed_applications, vision, browser), allowed_permissions=settings.allowed_permissions, memory_store=memory, conversation=ConversationContext(SYSTEM_PROMPT + capabilities), context_assembler=ContextAssembler(MemoryRetriever(memory), ContextPolicy(settings.max_context_memories, settings.max_context_characters)))
+    registry = create_default_registry(
+        filesystem_service=filesystem,
+        windows_agent=windows,
+        allowed_applications=settings.allowed_applications | frozenset({"calculator"}),
+        vision_service=vision,
+        browser_service=browser,
+    )
+    agent = MARSAgent(provider, registry, allowed_permissions=settings.allowed_permissions, memory_store=memory, conversation=ConversationContext(SYSTEM_PROMPT + capabilities), context_assembler=ContextAssembler(MemoryRetriever(memory), ContextPolicy(settings.max_context_memories, settings.max_context_characters)))
     tasks = TaskManager(agent, PlanValidator(agent.registry), TaskLimits(settings.task_max_steps, settings.task_max_tool_calls, settings.task_max_retries, settings.task_max_confirmations, settings.task_max_output_size, settings.task_max_execution_seconds, settings.retry_backoff_seconds), SQLiteTaskStore(settings.data_dir / "tasks.db"))
     workflows = WorkflowExecutor(tasks, SQLiteWorkflowStore(settings.data_dir / "tasks.db"))
     scheduler = SchedulerService(SQLiteSchedulerStore(settings.data_dir / "tasks.db"), workflows, max_jobs=settings.max_scheduled_jobs, max_executions_per_run=settings.max_scheduled_executions_per_interval)

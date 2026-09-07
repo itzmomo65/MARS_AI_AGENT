@@ -102,6 +102,16 @@ class WindowsComputerVoiceTests(unittest.TestCase):
         self.assertEqual(tts.spoken, ["done: open notes"])
         self.assertTrue(mic.stopped)
 
+    def test_voice_audio_diagnostics_are_bounded_and_do_not_retain_audio(self):
+        audio = AudioChunk((1000).to_bytes(2, "little", signed=True) * 160)
+        pipeline = VoicePipeline(FakeMic(audio), MockSpeechToText("hello"), MockTextToSpeech(), SimpleWakeWordDetector(), lambda text: text, enabled=True)
+        pipeline.push_to_talk()
+        self.assertEqual(pipeline.last_audio_diagnostics["sample_rate"], 16_000)
+        self.assertEqual(pipeline.last_audio_diagnostics["channels"], 1)
+        self.assertGreater(pipeline.last_audio_diagnostics["peak"], 0)
+        self.assertEqual(pipeline.last_audio_diagnostics["vad_decision"], "speech_candidate")
+        self.assertNotIn("data", pipeline.last_audio_diagnostics)
+
     def test_voice_errors_identify_the_failed_stage(self):
         audio = AudioChunk(b"bounded pcm")
         cases = [

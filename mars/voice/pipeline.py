@@ -1,6 +1,7 @@
 """Attended voice pipeline with explicit microphone and wake-word gates."""
 
 import logging
+import struct
 from typing import Callable
 
 from mars.voice.interfaces import (
@@ -43,6 +44,7 @@ class VoicePipeline:
         self.last_transcription: str | None = None
         self.last_error: str | None = None
         self.last_error_stage: str | None = None
+        self.last_audio_diagnostics: dict[str, object] = {}
         if speech_timeout <= 0 or silence_timeout <= 0:
             raise ValueError("Voice timeouts must be positive")
         self.state = MicrophoneState.READY if enabled else MicrophoneState.DISABLED
@@ -116,6 +118,18 @@ class VoicePipeline:
 
     def _process_audio(self, audio: AudioChunk) -> str:
         self.state = MicrophoneState.PROCESSING
+        samples = struct.unpack(f"<{len(audio.data) // 2}h", audio.data[: len(audio.data) - (len(audio.data) % 2)]) if audio.data else ()
+        peak = max((abs(item) for item in samples), default=0)
+        rms = (sum(item * item for item in samples) / len(samples)) ** 0.5 if samples else 0.0
+        self.last_audio_diagnostics = {
+            "sample_rate": audio.sample_rate,
+            "channels": 1,
+            "dtype": "int16",
+            "duration_seconds": round(len(audio.data) / 2 / audio.sample_rate, 3) if audio.sample_rate > 0 else 0.0,
+            "peak": peak,
+            "rms": round(rms, 2),
+            "vad_decision": "speech_candidate" if peak > 0 else "silence",
+        }
         logger.info("AUDIO_VALIDATION")
         if not audio.data or audio.sample_rate <= 0:
             self._plain_error("AUDIO_VALIDATION", "Audio validation failed: no usable microphone audio was captured")
