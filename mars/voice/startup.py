@@ -1,15 +1,36 @@
 """Visible, user-level Windows Startup-folder integration for MARS."""
 
 from pathlib import Path
+import ctypes
 import os
 import sys
 
 
-def startup_launcher_path() -> Path:
+def _startup_directory() -> Path:
     appdata = os.getenv("APPDATA")
     if not appdata:
         raise RuntimeError("Windows APPDATA is unavailable")
-    return Path(appdata) / "Microsoft" / "Windows" / "Start Menu" / "Programs" / "Startup" / "MARS Hands-Free.cmd"
+    return Path(appdata) / "Microsoft" / "Windows" / "Start Menu" / "Programs" / "Startup"
+
+
+def startup_launcher_path() -> Path:
+    """Return the visible Windows Startup launcher path."""
+    return _startup_directory() / "MARS Hands-Free.cmd"
+
+
+def _legacy_launcher_path() -> Path:
+    return _startup_directory() / "MARS Hands-Free.lnk"
+
+
+def _windows_short_path(path: Path) -> str:
+    """Return an ASCII-safe alias for an ordinary Windows command file."""
+    required = ctypes.windll.kernel32.GetShortPathNameW(str(path), None, 0)
+    if not required:
+        raise RuntimeError("Windows could not resolve the packaged MARS path")
+    buffer = ctypes.create_unicode_buffer(required)
+    if not ctypes.windll.kernel32.GetShortPathNameW(str(path), buffer, required):
+        raise RuntimeError("Windows could not create a Startup-safe MARS path")
+    return buffer.value
 
 
 def enable_startup(executable: str | Path | None = None) -> Path:
@@ -17,17 +38,24 @@ def enable_startup(executable: str | Path | None = None) -> Path:
     if not target.exists():
         raise ValueError("MARS executable was not found")
     launcher = startup_launcher_path(); launcher.parent.mkdir(parents=True, exist_ok=True)
-    # A plainly named, user-editable .cmd file is intentionally used instead
-    # of a hidden scheduled task, service, registry run key, or elevation.
-    # Configuration is loaded from MARS's safe per-user AppData file, rather
-    # than copied from whichever developer shell created this launcher.
-    # API keys and any OpenAI configuration are never stored here.
-    lines = ["@echo off", f'start "MARS" "{target}" --hands-free']
-    launcher.write_text("\r\n".join(lines) + "\r\n", encoding="utf-8")
+    # cmd.exe reads ordinary batch files through the active legacy code page.
+    # The exact Windows short-path alias keeps the visible command file ASCII,
+    # so the Korean OneDrive component cannot be corrupted at sign-in. It is
+    # not a shell feature: only this fixed executable target and --hands-free
+    # argument are written, with no model settings or credentials.
+    target_alias = _windows_short_path(target)
+    lines = ["@echo off", f'start "MARS" "{target_alias}" --hands-free']
+    launcher.write_text("\r\n".join(lines) + "\r\n", encoding="ascii")
+    # Replace only the exact legacy launcher created by MARS. Keeping both
+    # would launch two microphone listeners at login.
+    _legacy_launcher_path().unlink(missing_ok=True)
     return launcher
 
 
 def disable_startup() -> bool:
-    launcher = startup_launcher_path()
-    if launcher.exists(): launcher.unlink(); return True
-    return False
+    removed = False
+    for launcher in (startup_launcher_path(), _legacy_launcher_path()):
+        if launcher.exists():
+            launcher.unlink()
+            removed = True
+    return removed

@@ -148,11 +148,25 @@ class Phase18Tests(unittest.TestCase):
             self.assertEqual(stt.transcribe(AudioChunk(b"\x00\x00" * 20)), "hello local")
 
         engine = FakeEngine()
-        tts = WindowsLocalTextToSpeech("Voice")
-        pyttsx3 = type("TTS", (), {"init": staticmethod(lambda: engine)})()
+        tts = WindowsLocalTextToSpeech("Voice", prefer_native=False)
+        pyttsx3 = type("TTS", (), {"init": staticmethod(lambda **_kwargs: engine)})()
         with patch("mars.voice.local.import_module", return_value=pyttsx3):
             tts.speak("local reply")
         self.assertEqual(engine.spoken, ["local reply"])
+
+    def test_native_sapi_path_uses_synchronous_speak_with_normal_volume_and_rate(self) -> None:
+        native = type("Native", (), {
+            "Voice": type("Voice", (), {"Name": "MARS Test Voice"})(),
+            "Volume": 100, "Rate": 0,
+            "Speak": lambda self, text: setattr(self, "spoken", text),
+        })()
+        tts = WindowsLocalTextToSpeech()
+        with patch.object(tts, "_get_native_engine", return_value=native):
+            tts.speak("real local reply")
+            diagnostic = tts.diagnostic()
+        self.assertEqual(native.spoken, "real local reply")
+        self.assertEqual(tts._backend, "windows_sapi_system_speech")
+        self.assertEqual(diagnostic["selected_backend"], "windows_sapi_system_speech")
 
     def test_pipeline_still_uses_attended_callback_and_mock_providers(self) -> None:
         microphone = type("Mic", (), {

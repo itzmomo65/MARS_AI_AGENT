@@ -3,6 +3,7 @@
 from threading import Thread
 import argparse
 from dataclasses import replace
+import json
 from urllib.request import urlopen
 import webbrowser
 
@@ -10,6 +11,7 @@ from mars.desktop.application import create_application
 from mars.desktop.server import create_server
 from mars.voice import HandsFreeVoiceService, LocalAcousticSpeakerVerifier, VoicePipelineError, create_voice_pipeline
 from mars.voice.local import FasterWhisperSpeechToText, SoundDeviceMicrophone, WindowsLocalTextToSpeech
+from mars.paths import application_data_dir
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -17,7 +19,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--smoke-test", action="store_true", help="Verify the bundled loopback API and UI assets without opening a window")
     parser.add_argument("--voice-smoke-test", action="store_true", help="Verify bundled local voice readiness without recording or speaking")
     parser.add_argument("--hands-free", action="store_true", help="Start the enrolled, local ARISE listener after opening MARS")
-    parser.add_argument("--speak-demo", metavar="TEXT", help="Speak one explicit local TTS test phrase, then exit")
+    parser.add_argument(
+        "--speak-demo",
+        nargs="?",
+        const="Hello. I am MARS. This is a real Windows voice test.",
+        metavar="TEXT",
+        help="Speak one explicit local TTS test phrase (or the Windows TTS diagnostic phrase), then exit",
+    )
+    parser.add_argument("--tts-diagnostic", action="store_true", help="Write safe packaged Windows TTS diagnostics, then exit")
     args = parser.parse_args(argv)
     application = create_application()
     server = create_server(application, port=0)
@@ -56,8 +65,18 @@ def main(argv: list[str] | None = None) -> int:
         if args.speak_demo is not None:
             pipeline = create_voice_pipeline(application.settings, lambda text: application.chat(text)["message"])
             pipeline.enable()
+            tts = pipeline.tts
+            report = tts.diagnostic() if isinstance(tts, WindowsLocalTextToSpeech) else {"provider": type(tts).__name__}
+            report["say_invoked"] = True
             pipeline.speak_test(args.speak_demo)
+            report["playback_completed"] = True
+            _write_tts_diagnostic(report)
             print("MARS packaged TTS demonstration passed")
+            return 0
+        if args.tts_diagnostic:
+            tts = WindowsLocalTextToSpeech(application.settings.tts_voice)
+            _write_tts_diagnostic(tts.diagnostic())
+            print("MARS packaged TTS diagnostic passed")
             return 0
         hands_free = None
         if args.hands_free:
@@ -89,6 +108,13 @@ def main(argv: list[str] | None = None) -> int:
         if 'hands_free' in locals() and hands_free is not None: hands_free.stop()
         server.shutdown(); server.server_close()
     return 0
+
+
+def _write_tts_diagnostic(report: dict) -> None:
+    """Persist bounded non-secret TTS diagnostics for a console-less EXE."""
+    path = application_data_dir().parent / "tts-diagnostic.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 
 
 if __name__ == "__main__":

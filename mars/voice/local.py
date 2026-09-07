@@ -8,7 +8,11 @@ from __future__ import annotations
 
 from io import BytesIO
 from importlib import import_module
+import os
+from pathlib import Path
+import struct
 import wave
+from typing import Any
 
 from mars.voice.interfaces import AudioChunk
 
@@ -134,21 +138,74 @@ class FasterWhisperSpeechToText:
 
 
 class WindowsLocalTextToSpeech:
-    """Windows-friendly pyttsx3 adapter; synthesis and playback stay local."""
+    """Local Windows speech using native SAPI, with pyttsx3 as a fallback.
+
+    pyttsx3's SAPI5 proxy can report a completed run loop in a frozen process
+    without an audible utterance.  Prefer direct ``System.Speech`` SAPI calls,
+    which synchronously own the utterance lifecycle.  Both paths remain local
+    and satisfy the same TextToSpeechProvider abstraction.
+    """
 
     name = "local_tts"
 
-    def __init__(self, voice: str = "default", *, max_characters: int = 4_000) -> None:
+    def __init__(self, voice: str = "default", *, max_characters: int = 4_000, prefer_native: bool = True) -> None:
         if max_characters <= 0:
             raise ValueError("TTS text limit must be positive")
         self.voice = voice
         self.max_characters = max_characters
+        self.prefer_native = prefer_native
         self._engine = None
+        self._backend = "uninitialized"
+
+    @staticmethod
+    def _system_speech_path() -> Path:
+        framework = "Framework64" if struct.calcsize("P") * 8 == 64 else "Framework"
+        return Path(os.getenv("WINDIR", r"C:\\Windows")) / "Microsoft.NET" / framework / "v4.0.30319" / "WPF" / "System.Speech.dll"
+
+    def _get_native_engine(self):
+        assembly = self._system_speech_path()
+        if not assembly.is_file():
+            raise LocalVoiceError("Windows System.Speech assembly is unavailable")
+        try:
+            pythonnet = import_module("pythonnet")
+            try:
+                pythonnet.load("netfx")
+            except RuntimeError:
+                # A host may already have loaded the compatible CLR runtime.
+                pass
+            clr = import_module("clr")
+            clr.AddReference(str(assembly))
+            synthesis = import_module("System.Speech.Synthesis")
+            engine = synthesis.SpeechSynthesizer()
+            engine.Volume = 100
+            engine.Rate = 0
+            if self.voice != "default":
+                selected = next((item.VoiceInfo for item in engine.GetInstalledVoices() if self.voice in {item.VoiceInfo.Name, item.VoiceInfo.Id}), None)
+                if selected is None:
+                    engine.Dispose()
+                    raise LocalVoiceError("Configured local TTS voice is unavailable")
+                engine.SelectVoice(selected.Name)
+            self._backend = "windows_sapi_system_speech"
+            return engine
+        except LocalVoiceError:
+            raise
+        except Exception as error:
+            raise LocalVoiceError(f"Windows native SAPI engine is unavailable: {_failure_detail(error)}") from error
 
     def _get_engine(self):
         if self._engine is None:
+            if self.prefer_native:
+                try:
+                    self._engine = self._get_native_engine()
+                    self._backend = "windows_sapi_system_speech"
+                    return self._engine
+                except LocalVoiceError:
+                    # Keep a local pyttsx3 fallback for machines lacking the
+                    # legacy System.Speech assembly; diagnostics disclose it.
+                    pass
             try:
-                self._engine = import_module("pyttsx3").init()
+                self._engine = import_module("pyttsx3").init(driverName="sapi5")
+                self._backend = "pyttsx3_sapi5"
             except ImportError as error:
                 raise LocalVoiceError("Local TTS requires the optional 'voice' extra") from error
             except Exception as error:
@@ -161,6 +218,51 @@ class WindowsLocalTextToSpeech:
                 self._engine.setProperty("voice", selected.id)
         return self._engine
 
+    def diagnostic(self) -> dict[str, Any]:
+        """Return safe, non-audio diagnostics for the local TTS runtime."""
+        report: dict[str, Any] = {
+            "provider": self.name,
+            "process_id": os.getpid(),
+            "process_bitness": struct.calcsize("P") * 8,
+            "working_directory": str(Path.cwd()),
+            "configured_voice": self.voice,
+            "native_sapi_assembly": str(self._system_speech_path()),
+            "native_sapi_assembly_exists": self._system_speech_path().is_file(),
+            "pyttsx3": {"available": False, "driver": "sapi5"},
+            "native_sapi": {"available": False},
+        }
+        try:
+            pyttsx3 = import_module("pyttsx3")
+            fallback = pyttsx3.init(driverName="sapi5")
+            report["pyttsx3"] = {
+                "available": True, "driver": "sapi5", "engine": type(fallback).__name__,
+                "voice_count": len(fallback.getProperty("voices") or []),
+                "volume": fallback.getProperty("volume"), "rate": fallback.getProperty("rate"),
+            }
+            fallback.stop()
+        except Exception as error:
+            report["pyttsx3"] = {"available": False, "driver": "sapi5", "error": _failure_detail(error)}
+        try:
+            native = self._get_native_engine()
+            report["native_sapi"] = {
+                "available": True, "voice": native.Voice.Name,
+                "volume": int(native.Volume), "rate": int(native.Rate),
+            }
+            native.Dispose()
+        except Exception as error:
+            report["native_sapi"] = {"available": False, "error": _failure_detail(error)}
+        engine = self._get_engine()
+        report["selected_backend"] = self._backend
+        if self._backend == "windows_sapi_system_speech":
+            report["selected_voice"] = engine.Voice.Name
+            report["volume"] = int(engine.Volume)
+            report["rate"] = int(engine.Rate)
+        else:
+            report["selected_voice"] = self.voice
+            report["volume"] = engine.getProperty("volume")
+            report["rate"] = engine.getProperty("rate")
+        return report
+
     def speak(self, text: str) -> None:
         if not text.strip():
             return
@@ -168,8 +270,13 @@ class WindowsLocalTextToSpeech:
             raise LocalVoiceError("TTS text exceeds the configured size limit")
         try:
             engine = self._get_engine()
-            engine.say(text)
-            engine.runAndWait()
+            if self._backend == "windows_sapi_system_speech":
+                # Synchronous native SAPI call: process lifetime cannot end
+                # before the utterance has been submitted and completed.
+                engine.Speak(text)
+            else:
+                engine.say(text)
+                engine.runAndWait()
         except LocalVoiceError:
             raise
         except Exception as error:

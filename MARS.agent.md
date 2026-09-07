@@ -13,7 +13,8 @@ commands, filesystem actions, or Windows automation directly.
 
 Voice remains disabled by default. The optional `voice` extra provides local
 sounddevice microphone input, CPU faster-whisper STT, and Windows SAPI through
-pyttsx3. `python -m mars voice diagnose` checks device/STT/TTS readiness
+pyttsx3. On Windows, the packaged TTS adapter prefers the installed local
+System.Speech/SAPI assembly and falls back to pyttsx3 SAPI5. `python -m mars voice diagnose` checks device/STT/TTS readiness
 without capturing audio. Hands-free ARISE listening starts only through the
 visible packaged launcher with `--hands-free`, after explicit enrollment, and
 uses transient bounded chunks only; it does not upload or persist raw audio.

@@ -9,6 +9,7 @@ from mars.browser import BrowserLimits, BrowserService, MockBrowserProvider
 from mars.config import Settings
 from mars.context import ContextAssembler, ContextPolicy, MemoryRetriever
 from mars.core.agent import MARSAgent
+from mars.core.conversation import ConversationContext, SYSTEM_PROMPT
 from mars.filesystem import FilesystemLimits, FilesystemService
 from mars.llm.factory import create_llm_provider
 from mars.llm.manager import ProviderManager
@@ -136,7 +137,17 @@ def create_application(settings: Settings | None = None) -> MarsApplication:
     vision = VisionService(MockVisionProvider(), permission=VisionPermission.ALLOWED if settings.vision_enabled else VisionPermission.DISABLED, limits=VisionLimits(settings.max_image_bytes, settings.max_image_width, settings.max_image_height, max_requests=settings.vision_max_requests, max_response_characters=settings.vision_max_response_characters, max_operation_seconds=settings.vision_timeout_seconds))
     browser = BrowserService(MockBrowserProvider(), BrowserLimits(settings.max_browser_navigation, settings.max_browser_clicks, settings.max_browser_text_entries, max_extracted_text=settings.max_browser_extracted_text, max_operation_seconds=settings.browser_operation_timeout_seconds))
     memory = SQLiteMemoryStore(settings.data_dir / "mars.db")
-    agent = MARSAgent(provider, create_default_registry(filesystem, windows, settings.allowed_applications, vision, browser), allowed_permissions=settings.allowed_permissions, memory_store=memory, context_assembler=ContextAssembler(MemoryRetriever(memory), ContextPolicy(settings.max_context_memories, settings.max_context_characters)))
+    capabilities = (
+        " Runtime capability facts supplied by MARS (not guesses): "
+        f"local text-to-speech is {'available' if settings.tts_provider == 'local' else 'unavailable'}; "
+        f"local speech-to-text is {'available' if settings.stt_provider == 'local' else 'unavailable'}; "
+        f"microphone access is {'configured' if settings.voice_enabled else 'disabled'}; "
+        f"the ARISE wake word is {'enabled' if settings.hands_free_enabled else 'available only in attended voice mode'}; "
+        "owner verification is required for hands-free commands. "
+        "Do not describe MARS as text-only when local TTS is available. "
+        "Voice replies are spoken only through the attended voice pipeline or an explicit local voice test."
+    )
+    agent = MARSAgent(provider, create_default_registry(filesystem, windows, settings.allowed_applications, vision, browser), allowed_permissions=settings.allowed_permissions, memory_store=memory, conversation=ConversationContext(SYSTEM_PROMPT + capabilities), context_assembler=ContextAssembler(MemoryRetriever(memory), ContextPolicy(settings.max_context_memories, settings.max_context_characters)))
     tasks = TaskManager(agent, PlanValidator(agent.registry), TaskLimits(settings.task_max_steps, settings.task_max_tool_calls, settings.task_max_retries, settings.task_max_confirmations, settings.task_max_output_size, settings.task_max_execution_seconds, settings.retry_backoff_seconds), SQLiteTaskStore(settings.data_dir / "tasks.db"))
     workflows = WorkflowExecutor(tasks, SQLiteWorkflowStore(settings.data_dir / "tasks.db"))
     scheduler = SchedulerService(SQLiteSchedulerStore(settings.data_dir / "tasks.db"), workflows, max_jobs=settings.max_scheduled_jobs, max_executions_per_run=settings.max_scheduled_executions_per_interval)

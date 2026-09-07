@@ -40,7 +40,7 @@ if all(find_spec(package) is not None for package in voice_runtime):
         "faster_whisper.feature_extractor", "faster_whisper.tokenizer",
         "faster_whisper.transcribe", "faster_whisper.utils", "faster_whisper.vad",
         "ctranslate2", "av", "onnxruntime", "tokenizers", "numpy",
-        "pyttsx3", "pyttsx3.drivers.sapi5", "comtypes", "win32com.client",
+        "pyttsx3", "pyttsx3.drivers.sapi5", "comtypes", "win32com.client", "pythonnet", "clr",
     ]
     for package in ("faster_whisper", "ctranslate2", "av", "onnxruntime", "tokenizers", "numpy", "pyttsx3", "comtypes", "win32com"):
         datas += collect_data_files(package)

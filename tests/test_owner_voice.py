@@ -66,10 +66,11 @@ class OwnerVoiceTests(unittest.TestCase):
         with patch.dict(os.environ, {"APPDATA": self.temp.name, "MARS_LOCAL_MODEL": "qwen3.5:9b", "MARS_LLM_TIMEOUT": "180", "MARS_OPENAI_API_KEY": "never-write-me"}):
             launcher = enable_startup(executable)
             self.assertEqual(launcher, startup_launcher_path())
-            self.assertIn(f'"{executable}" --hands-free', launcher.read_text(encoding="utf-8"))
-            self.assertNotIn('MARS_LOCAL_MODEL=', launcher.read_text(encoding="utf-8"))
-            self.assertNotIn('MARS_LLM_TIMEOUT=', launcher.read_text(encoding="utf-8"))
-            self.assertNotIn("never-write-me", launcher.read_text(encoding="utf-8"))
+            contents = launcher.read_text(encoding="ascii")
+            self.assertIn("--hands-free", contents)
+            self.assertNotIn("MARS_LOCAL_MODEL=", contents)
+            self.assertNotIn("MARS_LLM_TIMEOUT=", contents)
+            self.assertNotIn("never-write-me", contents)
             self.assertTrue(disable_startup())
             self.assertFalse(launcher.exists())
 

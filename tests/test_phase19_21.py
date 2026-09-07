@@ -6,7 +6,7 @@ import unittest
 
 from mars.config import Settings
 from mars.core.agent import MARSAgent
-from mars.desktop.application import MarsApplication
+from mars.desktop.application import MarsApplication, create_application
 from mars.desktop.server import serve
 from mars.llm.manager import ProviderManager
 from mars.llm.mock import MockLLMProvider
@@ -124,6 +124,14 @@ class Phase21Tests(unittest.TestCase):
         self.assertNotIn("key", str(status).lower())
         with self.assertRaises(ValueError):
             serve(application, host="0.0.0.0", port=0)
+
+    def test_desktop_capability_context_does_not_describe_enabled_voice_as_text_only(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            settings = Settings(data_dir=Path(directory), allowed_roots=(Path(directory),), local_model="qwen3.5:9b", voice_enabled=True, hands_free_enabled=True)
+            application = create_application(settings)
+            prompt = application.agent.conversation.system_prompt
+            self.assertIn("local text-to-speech is available", prompt)
+            self.assertIn("Do not describe MARS as text-only", prompt)
 
 
 if __name__ == "__main__":

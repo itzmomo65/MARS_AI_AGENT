@@ -412,7 +412,7 @@ Notifications are local, bounded status summaries for reminders, completed or fa
 
 For the next month, use `python -m mars health`, `service health`, `task list`, `workflow list`, and `schedule list` before and after notable runs. Observe attended voice and false wake activations, response and memory usefulness, task/workflow/schedule reliability, notifications, browser and screen behavior, confirmation usability, resource use, crashes, slow responses, and failures. No telemetry is collected automatically.
 
-The React/Vite UI remains a loopback client: start the backend with `python -m mars desktop serve`, then run `npm run dev` from `desktop/frontend`; `python -m mars.desktop.launcher` opens the built local UI in the optional native WebView shell. Build the slim Windows executable after `npm run build` with `python -m PyInstaller --noconfirm --clean packaging/mars-desktop.spec`; validate it non-interactively with `dist/MARS.exe --smoke-test`. The recipe includes only the Windows WebView path, not optional voice, browser automation, or vision dependencies. The API binds only to loopback and exposes no shell, arbitrary-file, or credential endpoints.
+The React/Vite UI remains a loopback client: start the backend with `python -m mars desktop serve`, then run `npm run dev` from `desktop/frontend`; `python -m mars.desktop.launcher` opens the built local UI in the optional native WebView shell. Build the slim Windows executable after `npm run build` with `python -m PyInstaller --noconfirm --clean packaging/mars-desktop.spec`; validate it non-interactively with `dist/MARS.exe --smoke-test`. When the optional voice extra is installed at build time, the package also includes its focused Windows voice runtime. `MARS.exe --tts-diagnostic` writes a safe, non-secret SAPI diagnostic to `%LOCALAPPDATA%\\MARS\\tts-diagnostic.json`; `MARS.exe --speak-demo` submits one bounded real local SAPI test phrase and exits. The API binds only to loopback and exposes no shell, arbitrary-file, or credential endpoints.
 
 ## Owner voice and ARISE hands-free mode
 
@@ -438,7 +438,7 @@ tool confirmation boundary. No LLM authorizes identity.
 
 To create a transparent, user-level startup entry for a packaged executable,
 run `python -m mars startup enable <path-to-MARS.exe>`; it creates the visible,
-removable Startup-folder file `MARS Hands-Free.cmd`. Inspect or remove it with
+removable Startup-folder command file `MARS Hands-Free.cmd`. Inspect or remove it with
 `mars startup status` / `mars startup disable`. It launches MARS with
 `--hands-free`, which uses transient bounded microphone chunks only while the
 application is running. It never installs a service, changes UAC, or starts
