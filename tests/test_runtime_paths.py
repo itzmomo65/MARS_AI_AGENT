@@ -1,6 +1,7 @@
 """Regression coverage for writable MARS persistence in frozen Windows runs."""
 
 import math
+import json
 import os
 from pathlib import Path
 import tempfile
@@ -61,6 +62,25 @@ class RuntimeDataPathTests(unittest.TestCase):
     def test_frozen_relative_override_is_anchored_below_user_data_not_cwd(self):
         with tempfile.TemporaryDirectory() as local_app_data, patch.dict(os.environ, {"LOCALAPPDATA": local_app_data}, clear=True), patch("mars.paths.is_packaged_runtime", return_value=True):
             self.assertEqual(configured_data_dir("portable"), Path(local_app_data) / "MARS" / "portable")
+
+    def test_frozen_runtime_configuration_is_non_secret_persistent_and_environment_overridable(self):
+        with tempfile.TemporaryDirectory() as local_app_data, patch.dict(os.environ, {"LOCALAPPDATA": local_app_data}, clear=True), patch("mars.paths.is_packaged_runtime", return_value=True):
+            settings = Settings.from_environment()
+            config = Path(local_app_data) / "MARS" / "settings.json"
+            self.assertEqual(settings.local_model, "qwen3.5:9b")
+            self.assertEqual(settings.local_base_url, "http://localhost:11434/v1")
+            self.assertEqual(settings.llm_timeout, 180.0)
+            self.assertTrue(settings.voice_enabled)
+            self.assertTrue(settings.hands_free_enabled)
+            saved = json.loads(config.read_text(encoding="utf-8"))
+            self.assertEqual(saved["local_model"], "qwen3.5:9b")
+            self.assertFalse(any("key" in name.lower() or "token" in name.lower() for name in saved))
+            config.write_text(json.dumps({"local_model": "custom-local", "voice_microphone_device": 3}), encoding="utf-8")
+            overridden = Settings.from_environment()
+            self.assertEqual(overridden.local_model, "custom-local")
+            self.assertEqual(overridden.voice_microphone_device, 3)
+            with patch.dict(os.environ, {"MARS_LOCAL_MODEL": "environment-wins"}, clear=False):
+                self.assertEqual(Settings.from_environment().local_model, "environment-wins")
 
 
 if __name__ == "__main__":

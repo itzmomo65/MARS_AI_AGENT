@@ -20,3 +20,5 @@ voice-*.log
 qwen-validation*.log
 data-path-package*/
 data-path-package*.log
+voice-runtime-package*/
+voice-runtime-package*.log

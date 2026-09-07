@@ -41,6 +41,8 @@ class VoicePipeline:
         self.speech_timeout = speech_timeout
         self.silence_timeout = silence_timeout
         self.last_transcription: str | None = None
+        self.last_error: str | None = None
+        self.last_error_stage: str | None = None
         if speech_timeout <= 0 or silence_timeout <= 0:
             raise ValueError("Voice timeouts must be positive")
         self.state = MicrophoneState.READY if enabled else MicrophoneState.DISABLED
@@ -116,7 +118,7 @@ class VoicePipeline:
         self.state = MicrophoneState.PROCESSING
         logger.info("AUDIO_VALIDATION")
         if not audio.data or audio.sample_rate <= 0:
-            raise VoicePipelineError("Audio validation failed: no usable microphone audio was captured")
+            self._plain_error("AUDIO_VALIDATION", "Audio validation failed: no usable microphone audio was captured")
         try:
             logger.info("STT_START")
             text = self.stt.transcribe(audio).strip()
@@ -125,7 +127,7 @@ class VoicePipeline:
             self._stage_error("STT", "Speech transcription failed", error)
         if not text:
             logger.warning("AUDIO_VALIDATION failed: no speech detected")
-            raise VoicePipelineError("No speech detected. Speak while the recording indicator is active and try again.")
+            self._plain_error("AUDIO_VALIDATION", "No speech detected. Speak while the recording indicator is active and try again.")
         self.last_transcription = text
         try:
             logger.info("LLM_START")
@@ -146,5 +148,23 @@ class VoicePipeline:
         # logging microphone bytes, transcripts, profiles, or credentials.
         detail = str(error).replace("\n", " ")[:240] or error.__class__.__name__
         logger.warning("%s failed: %s", stage, detail)
+        self.last_error_stage = stage
+        self.last_error = f"{description}: {detail}"
         self.state = MicrophoneState.ERROR
-        raise VoicePipelineError(f"{description}: {detail}") from error
+        raise VoicePipelineError(self.last_error) from error
+
+    def _plain_error(self, stage: str, message: str) -> None:
+        self.last_error_stage, self.last_error = stage, message
+        self.state = MicrophoneState.ERROR
+        raise VoicePipelineError(message)
+
+    def speak_test(self, text: str) -> None:
+        """Run one explicit local TTS test through this pipeline only."""
+        if not isinstance(text, str) or not text.strip():
+            raise ValueError("Speech test text must be non-empty")
+        try:
+            logger.info("TTS_START")
+            self.tts.speak(text)
+            logger.info("TTS_END")
+        except Exception as error:
+            self._stage_error("TTS", "Text-to-speech playback failed", error)

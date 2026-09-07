@@ -17,21 +17,12 @@ def enable_startup(executable: str | Path | None = None) -> Path:
     if not target.exists():
         raise ValueError("MARS executable was not found")
     launcher = startup_launcher_path(); launcher.parent.mkdir(parents=True, exist_ok=True)
-    local_model = os.getenv("MARS_LOCAL_MODEL")
-    local_endpoint = os.getenv("MARS_LOCAL_BASE_URL")
-    local_timeout = os.getenv("MARS_LLM_TIMEOUT")
     # A plainly named, user-editable .cmd file is intentionally used instead
     # of a hidden scheduled task, service, registry run key, or elevation.
-    lines = ["@echo off", 'set "MARS_VOICE_ENABLED=true"']
-    # Only non-secret local runtime settings are copied. API keys and any
-    # OpenAI configuration are intentionally never written to Startup.
-    if local_model:
-        lines.append(f'set "MARS_LOCAL_MODEL={local_model}"')
-    if local_endpoint:
-        lines.append(f'set "MARS_LOCAL_BASE_URL={local_endpoint}"')
-    if local_timeout:
-        lines.append(f'set "MARS_LLM_TIMEOUT={local_timeout}"')
-    lines.append(f'start "MARS" "{target}" --hands-free')
+    # Configuration is loaded from MARS's safe per-user AppData file, rather
+    # than copied from whichever developer shell created this launcher.
+    # API keys and any OpenAI configuration are never stored here.
+    lines = ["@echo off", f'start "MARS" "{target}" --hands-free']
     launcher.write_text("\r\n".join(lines) + "\r\n", encoding="utf-8")
     return launcher
 

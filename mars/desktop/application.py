@@ -25,6 +25,7 @@ from mars.vision import MockVisionProvider, VisionLimits, VisionPermission, Visi
 from mars.voice import LocalAcousticSpeakerVerifier, create_voice_pipeline
 from mars.windows import WindowsAgent
 from mars.windows.agent import WindowsLimits
+from mars.paths import runtime_configuration_path
 
 
 class MarsApplication:
@@ -40,7 +41,7 @@ class MarsApplication:
         self.workflows, self.scheduler, self.service = workflows, scheduler, service
 
     def status(self) -> dict[str, Any]:
-        return {"llm": self.providers.status(), "voice": self.voice_status(), "tasks": len(self.tasks.list()), "workflows": len(self.workflows.list()) if self.workflows else 0, "schedules": len(self.scheduler.list()) if self.scheduler else 0, "service": self.service.health().as_dict() if self.service else None}
+        return {"llm": self.providers.status(), "configuration": {"runtime_config": str(runtime_configuration_path()), "local_endpoint": self.settings.local_base_url, "timeout": self.settings.llm_timeout}, "voice": self.voice_status(), "tasks": len(self.tasks.list()), "workflows": len(self.workflows.list()) if self.workflows else 0, "schedules": len(self.scheduler.list()) if self.scheduler else 0, "service": self.service.health().as_dict() if self.service else None}
 
     def health(self) -> dict[str, Any]:
         return self.status()
@@ -58,11 +59,15 @@ class MarsApplication:
         verifier = LocalAcousticSpeakerVerifier(self.settings.speaker_profile_path, threshold=self.settings.speaker_verification_threshold)  # type: ignore[arg-type]
         hands_free_state = getattr(self.hands_free_service, "state", None)
         hands_free_error = getattr(self.hands_free_service, "last_error", None) or self.hands_free_error
+        error_stage = getattr(self.hands_free_service, "last_error_stage", None)
+        microphone_error = hands_free_error if error_stage in {"MICROPHONE", "MIC_OPEN", "MIC_RECORD"} else None
+        stt_error = hands_free_error if error_stage == "STT" else None
+        tts_error = hands_free_error if error_stage == "TTS" else None
         return {
             "enabled": self.settings.voice_enabled,
-            "microphone": "error" if hands_free_error else ("ready" if self.settings.voice_enabled else "disabled"),
-            "stt": self.settings.stt_provider,
-            "tts": self.settings.tts_provider,
+            "microphone": f"error — {microphone_error}" if microphone_error else ("ready" if self.settings.voice_enabled else "disabled"),
+            "stt": f"error — {stt_error}" if stt_error else self.settings.stt_provider,
+            "tts": f"error — {tts_error}" if tts_error else self.settings.tts_provider,
             "wake_word": self.settings.wake_word,
             "wake_word_active": False,
             "hands_free": self.settings.hands_free_enabled,
@@ -70,6 +75,7 @@ class MarsApplication:
             "owner_voice": "enrolled" if verifier.is_enrolled() else "not_enrolled",
             "speaker_verification": "ready",
             "hands_free_error": hands_free_error,
+            "runtime_error_stage": error_stage,
         }
 
     def chat(self, message: str) -> dict[str, str]:

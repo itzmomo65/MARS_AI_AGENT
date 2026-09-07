@@ -27,6 +27,7 @@ class HandsFreeVoiceService:
         self.pipeline, self.verifier, self.listen_seconds = pipeline, verifier, listen_seconds
         self.state = HandsFreeState.READY if enabled else HandsFreeState.DISABLED
         self.last_error: str | None = None
+        self.last_error_stage: str | None = None
         self._stop, self._thread = Event(), None
 
     def start(self) -> None:
@@ -75,6 +76,7 @@ class HandsFreeVoiceService:
                 # must not silently disable the attended wake listener.  No
                 # audio is retained; the next bounded wake window starts fresh.
                 self.pipeline.microphone.stop(); self.last_error = str(error)[:300]
+                self.last_error_stage = self.pipeline.last_error_stage or "MICROPHONE"
                 self.pipeline.state = MicrophoneState.READY
                 self.state = HandsFreeState.READY
                 logger.warning("MARS hands-free voice cycle failed; returning to wake wait: %s", self.last_error)

@@ -5,7 +5,7 @@ import os
 from pathlib import Path
 
 from mars.tools.base import PermissionLevel
-from mars.paths import application_data_dir, configured_data_dir
+from mars.paths import application_data_dir, configured_data_dir, packaged_runtime_configuration
 
 
 @dataclass(frozen=True)
@@ -87,6 +87,10 @@ class Settings:
 
     @classmethod
     def from_environment(cls) -> "Settings":
+        runtime_config = packaged_runtime_configuration()
+        def configured(name: str, key: str, default: object) -> object:
+            return os.getenv(name) if os.getenv(name) is not None else runtime_config.get(key, default)
+
         raw_permissions = os.getenv("MARS_ALLOWED_PERMISSIONS", "safe")
         permissions = frozenset(
             PermissionLevel(
@@ -113,12 +117,12 @@ class Settings:
             llm_model=os.getenv("MARS_LLM_MODEL", "mock-v1"),
             llm_base_url=os.getenv("MARS_LLM_BASE_URL") or None,
             llm_api_key=os.getenv("MARS_LLM_API_KEY") or None,
-            llm_timeout=float(os.getenv("MARS_LLM_TIMEOUT", "30")),
+            llm_timeout=float(configured("MARS_LLM_TIMEOUT", "llm_timeout", "30")),
             llm_temperature=float(os.getenv("MARS_LLM_TEMPERATURE", "0.2")),
             llm_require_api_key=os.getenv("MARS_LLM_REQUIRE_API_KEY", "false").lower()
             in {"1", "true", "yes"},
-            local_base_url=os.getenv("MARS_LOCAL_BASE_URL", "http://localhost:11434/v1"),
-            local_model=os.getenv("MARS_LOCAL_MODEL") or None,
+            local_base_url=str(configured("MARS_LOCAL_BASE_URL", "local_base_url", "http://localhost:11434/v1")),
+            local_model=str(configured("MARS_LOCAL_MODEL", "local_model", "")).strip() or None,
             openai_base_url=os.getenv("MARS_OPENAI_BASE_URL") or None,
             openai_model=os.getenv("MARS_OPENAI_MODEL") or None,
             openai_api_key=os.getenv("MARS_OPENAI_API_KEY") or None,
@@ -136,20 +140,20 @@ class Settings:
             windows_max_ui_actions=int(os.getenv("MARS_WINDOWS_MAX_UI_ACTIONS", "5")),
             windows_max_ui_input_length=int(os.getenv("MARS_WINDOWS_MAX_UI_INPUT_LENGTH", "1000")),
             windows_ui_action_timeout_seconds=float(os.getenv("MARS_WINDOWS_UI_ACTION_TIMEOUT_SECONDS", "10")),
-            voice_enabled=os.getenv("MARS_VOICE_ENABLED", "false").lower() in {"1", "true", "yes"},
-            wake_word=os.getenv("MARS_WAKE_WORD", "ARISE"),
+            voice_enabled=str(configured("MARS_VOICE_ENABLED", "voice_enabled", "false")).lower() in {"1", "true", "yes"},
+            wake_word=str(configured("MARS_WAKE_WORD", "wake_word", "ARISE")),
             stt_provider=os.getenv("MARS_STT_PROVIDER", "local"),
             stt_model=os.getenv("MARS_STT_MODEL", "base"),
             stt_allow_model_download=os.getenv("MARS_STT_ALLOW_MODEL_DOWNLOAD", "false").lower() in {"1", "true", "yes"},
             tts_provider=os.getenv("MARS_TTS_PROVIDER", "local"),
             tts_voice=os.getenv("MARS_TTS_VOICE", "default"),
             speech_timeout=float(os.getenv("MARS_SPEECH_TIMEOUT", "10")),
-            voice_microphone_device=os.getenv("MARS_VOICE_MICROPHONE_DEVICE") or None,
+            voice_microphone_device=configured("MARS_VOICE_MICROPHONE_DEVICE", "voice_microphone_device", None) or None,
             voice_language=os.getenv("MARS_STT_LANGUAGE") or None,
             voice_silence_timeout=float(os.getenv("MARS_VOICE_SILENCE_TIMEOUT", "2")),
             max_voice_recording_seconds=float(os.getenv("MARS_MAX_VOICE_RECORDING_SECONDS", "30")),
             max_voice_audio_bytes=int(os.getenv("MARS_MAX_VOICE_AUDIO_BYTES", "10000000")),
-            hands_free_enabled=os.getenv("MARS_HANDS_FREE_ENABLED", "false").lower() in {"1", "true", "yes"},
+            hands_free_enabled=str(configured("MARS_HANDS_FREE_ENABLED", "hands_free_enabled", "false")).lower() in {"1", "true", "yes"},
             hands_free_listen_seconds=float(os.getenv("MARS_HANDS_FREE_LISTEN_SECONDS", "2")),
             speaker_verification_threshold=float(os.getenv("MARS_SPEAKER_VERIFICATION_THRESHOLD", "0.90")),
             speaker_profile_path=Path(os.getenv("MARS_SPEAKER_PROFILE_PATH")) if os.getenv("MARS_SPEAKER_PROFILE_PATH") else data_dir / "owner_voice_profile.json",

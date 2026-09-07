@@ -17,6 +17,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--smoke-test", action="store_true", help="Verify the bundled loopback API and UI assets without opening a window")
     parser.add_argument("--voice-smoke-test", action="store_true", help="Verify bundled local voice readiness without recording or speaking")
     parser.add_argument("--hands-free", action="store_true", help="Start the enrolled, local ARISE listener after opening MARS")
+    parser.add_argument("--speak-demo", metavar="TEXT", help="Speak one explicit local TTS test phrase, then exit")
     args = parser.parse_args(argv)
     application = create_application()
     server = create_server(application, port=0)
@@ -51,6 +52,12 @@ def main(argv: list[str] | None = None) -> int:
             )._get_model()
             WindowsLocalTextToSpeech(application.settings.tts_voice)._get_engine()
             print("MARS packaged voice smoke test passed")
+            return 0
+        if args.speak_demo is not None:
+            pipeline = create_voice_pipeline(application.settings, lambda text: application.chat(text)["message"])
+            pipeline.enable()
+            pipeline.speak_test(args.speak_demo)
+            print("MARS packaged TTS demonstration passed")
             return 0
         hands_free = None
         if args.hands_free:
