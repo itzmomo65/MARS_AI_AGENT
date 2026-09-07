@@ -1,10 +1,11 @@
 """Environment-backed MARS configuration."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import os
 from pathlib import Path
 
 from mars.tools.base import PermissionLevel
+from mars.paths import application_data_dir, configured_data_dir
 
 
 @dataclass(frozen=True)
@@ -26,8 +27,8 @@ class Settings:
     openai_model: str | None = None
     openai_api_key: str | None = None
     log_level: str = "INFO"
-    data_dir: Path = Path("data")
-    allowed_roots: tuple[Path, ...] = (Path("data"),)
+    data_dir: Path = field(default_factory=application_data_dir)
+    allowed_roots: tuple[Path, ...] = field(default_factory=lambda: (application_data_dir(),))
     max_file_read_size: int = 1_048_576
     max_file_write_size: int = 1_048_576
     max_directory_entries: int = 100
@@ -94,10 +95,10 @@ class Settings:
             for value in raw_permissions.split(",")
             if value.strip()
         )
-        data_dir = Path(os.getenv("MARS_DATA_DIR", "data"))
+        data_dir = configured_data_dir(os.getenv("MARS_DATA_DIR"))
         raw_roots = os.getenv("MARS_ALLOWED_ROOTS")
         allowed_roots = tuple(
-            Path(value.strip())
+            configured_data_dir(value.strip())
             for value in raw_roots.split(os.pathsep)
             if value.strip()
         ) if raw_roots else (data_dir,)

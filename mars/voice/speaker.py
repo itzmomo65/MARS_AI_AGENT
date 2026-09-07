@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Protocol
 
 from mars.voice.interfaces import AudioChunk
+from mars.paths import application_data_dir
 
 
 @dataclass(frozen=True)
@@ -43,7 +44,7 @@ class LocalAcousticSpeakerVerifier:
     def __init__(self, profile_path: str | Path | None = None, *, threshold: float = 0.90, minimum_samples: int = 3) -> None:
         if not 0.0 < threshold <= 1.0 or minimum_samples < 2:
             raise ValueError("Speaker verification threshold or sample count is invalid")
-        self.profile_path = Path(profile_path or "data/owner_voice_profile.json")
+        self.profile_path = Path(profile_path or application_data_dir() / "owner_voice_profile.json")
         self.threshold, self.minimum_samples = threshold, minimum_samples
 
     def enroll_owner_voice(self, samples: list[AudioChunk]) -> None:
