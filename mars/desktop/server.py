@@ -1,6 +1,7 @@
 """Dependency-free, loopback-only JSON API for the optional desktop UI."""
 
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from threading import Thread
 import json
 from pathlib import Path
 import sys
@@ -75,6 +76,18 @@ class _Handler(BaseHTTPRequestHandler):
             elif self.path == "/api/llm/connect-openai": result = self.application.connect_openai()
             elif self.path == "/api/llm/disconnect-openai": result = self.application.disconnect_openai()
             elif self.path == "/api/voice/test": result = self.application.voice_test()
+            elif self.path == "/api/shutdown":
+                # Loopback-only explicit exit for background mode. The
+                # listener is stopped before the server is shut down.
+                if self.application.hands_free_service is not None:
+                    self.application.hands_free_service.stop()
+                shutdown_event = getattr(self.application, "background_shutdown_event", None)
+                if shutdown_event is not None:
+                    shutdown_event.set()
+                result = {"stopping": True}
+                self._send(200, result)
+                Thread(target=self.server.shutdown, daemon=True).start()
+                return
             else:
                 self._send(404, {"error": "Not found"}); return
             self._send(200, result)

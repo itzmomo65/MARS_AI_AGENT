@@ -30,13 +30,13 @@ def enable_startup(executable: str | Path | None = None) -> Path:
     # cmd.exe's active legacy code page can corrupt the Korean OneDrive path.
     # Keep the visible Startup file ASCII while encoding a fixed PowerShell
     # payload as UTF-16/base64. The decoded payload contains only this exact
-    # executable, its working directory, and --hands-free; no user input or
+    # executable, its working directory, and --background/--hands-free; no user input or
     # credentials are accepted.
     def quote(value: str) -> str:
         return "'" + value.replace("'", "''") + "'"
 
     script = "\n".join((
-        f"Start-Process -FilePath {quote(str(target))} -ArgumentList '--hands-free' -WorkingDirectory {quote(str(target.parent))}",
+        f"Start-Process -FilePath {quote(str(target))} -ArgumentList '--background','--hands-free' -WorkingDirectory {quote(str(target.parent))}",
     ))
     encoded = base64.b64encode(script.encode("utf-16-le")).decode("ascii")
     lines = ["@echo off", f"powershell.exe -NoProfile -NonInteractive -EncodedCommand {encoded}"]

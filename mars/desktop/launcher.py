@@ -1,6 +1,7 @@
 """Optional visible native shell for the loopback-only MARS desktop UI."""
 
 from threading import Thread
+from threading import Event
 import argparse
 from dataclasses import replace
 import json
@@ -19,6 +20,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--smoke-test", action="store_true", help="Verify the bundled loopback API and UI assets without opening a window")
     parser.add_argument("--voice-smoke-test", action="store_true", help="Verify bundled local voice readiness without recording or speaking")
     parser.add_argument("--hands-free", action="store_true", help="Start the enrolled, local ARISE listener after opening MARS")
+    parser.add_argument("--background", action="store_true", help="Run the enrolled ARISE listener without opening a window")
     parser.add_argument(
         "--speak-demo",
         nargs="?",
@@ -92,6 +94,14 @@ def main(argv: list[str] | None = None) -> int:
                 # Startup remains visible and removable even on a machine that
                 # has not installed the explicitly optional local voice stack.
                 application.hands_free_error = str(error)
+        if args.background:
+            # Login-started mode intentionally has no visible window, but the
+            # loopback API and enrolled hands-free listener remain alive. A
+            # local POST /api/shutdown is the explicit, user-controlled exit.
+            shutdown_event = Event()
+            application.background_shutdown_event = shutdown_event
+            shutdown_event.wait()
+            return 0
         try:
             # pywebview's Windows host dynamically imports ``clr``. Import it
             # here as well so frozen builds include pythonnet's extension and
