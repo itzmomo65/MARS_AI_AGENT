@@ -88,6 +88,7 @@ class MarsApplication:
             "hands_free_error": hands_free_error,
             "runtime_error_stage": error_stage,
             "audio_diagnostics": dict(getattr(self._voice_pipeline, "last_audio_diagnostics", {})),
+            "last_wake_transcription": str(getattr(self._voice_pipeline, "last_wake_transcription", "")),
         }
 
     def _pipeline(self):
