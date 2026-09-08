@@ -62,6 +62,23 @@ class OwnerVoiceTests(unittest.TestCase):
         self.assertTrue(service.process_wake_sample(sample(120)))
         self.assertEqual(service.state, HandsFreeState.PROCESSING)
 
+    def test_active_session_accepts_multiple_commands_without_arise_and_can_sleep(self):
+        self.verifier.enroll_owner_voice([sample(120), sample(121), sample(119)])
+        tts = MockTextToSpeech()
+        mic = type("Mic", (), {"start": lambda self: None, "stop": lambda self: None, "capture": lambda self, timeout: sample(120)})()
+        detector = type("Wake", (), {"detect": lambda self, audio: True})()
+        pipeline = VoicePipeline(mic, MockSpeechToText("command"), tts, detector, lambda text: f"done: {text}", enabled=True)
+        service = HandsFreeVoiceService(pipeline, self.verifier, enabled=True)
+        self.assertTrue(service.process_wake_sample(sample(120)))
+        service.owner_verified = True
+        service.state = HandsFreeState.ACTIVE_CONVERSATION
+        self.assertEqual(service.process_active_command("open youtube"), "done: open youtube")
+        self.assertEqual(service.state, HandsFreeState.ACTIVE_CONVERSATION)
+        self.assertEqual(service.process_active_command("open calculator"), "done: open calculator")
+        self.assertEqual(service.process_active_command("go to sleep"), "Standing by.")
+        self.assertEqual(service.state, HandsFreeState.READY)
+        self.assertFalse(service.owner_verified)
+
     def test_visible_per_user_startup_launcher_can_be_removed(self):
         executable = Path(self.temp.name) / "MARS.exe"; executable.touch()
         with patch.dict(os.environ, {"APPDATA": self.temp.name, "MARS_LOCAL_MODEL": "qwen3.5:9b", "MARS_LLM_TIMEOUT": "180", "MARS_OPENAI_API_KEY": "never-write-me"}):

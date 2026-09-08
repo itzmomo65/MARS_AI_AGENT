@@ -8,6 +8,7 @@ from time import perf_counter
 from typing import Any
 
 from mars.core.agent import MARSAgent
+from mars.memory.models import MemoryCategory
 from mars.tools.base import ToolResult
 
 
@@ -29,6 +30,33 @@ class DesktopIntentRouter:
     def route(self, text: str) -> RoutedResponse | None:
         normalized = " ".join(text.casefold().strip().split())
         started = perf_counter()
+        if normalized.startswith("remember that ") or normalized.startswith("remember "):
+            content = text.strip().split(" ", 1)[1].strip()
+            if content.casefold().startswith("that "):
+                content = content[5:].strip()
+            try:
+                memory = self.agent.remember(content, MemoryCategory.LONG_TERM)
+                return RoutedResponse("I remember that.", "memory_save", perf_counter() - started)
+            except (ValueError, RuntimeError) as error:
+                return RoutedResponse(f"I could not save that memory: {error}", "memory_save", perf_counter() - started)
+        if normalized.startswith("what do you remember") or normalized.startswith("what do you know about my project"):
+            query = text.strip()
+            if " about " in normalized:
+                query = text.casefold().split(" about ", 1)[1].strip().rstrip("?")
+            records = self.agent.recall(query if "about" in normalized else None)
+            if not records:
+                return RoutedResponse("I do not have a matching saved memory.", "memory_search", perf_counter() - started)
+            summary = "; ".join(record.content for record in records[:5])
+            return RoutedResponse(f"I found these saved memories: {summary}", "memory_search", perf_counter() - started)
+        if normalized.startswith("forget that ") or normalized.startswith("forget "):
+            query = text.strip().split(" ", 1)[1].strip()
+            if query.casefold().startswith("that "):
+                query = query[5:].strip()
+            records = self.agent.recall(query)
+            if not records:
+                return RoutedResponse("I could not find that saved memory.", "memory_archive", perf_counter() - started)
+            self.agent.archive_memory(records[0].id)
+            return RoutedResponse("I forgot that memory.", "memory_archive", perf_counter() - started)
         if normalized in {"open calculator", "launch calculator", "start calculator"}:
             return self._result("launch_application", {"application": "calculator"}, "Calculator opened.", started)
         if normalized in {"open youtube", "launch youtube", "start youtube"}:

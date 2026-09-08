@@ -17,6 +17,7 @@ class HandsFreeState(StrEnum):
     LISTENING = "listening"
     VERIFYING = "verifying"
     PROCESSING = "processing"
+    ACTIVE_CONVERSATION = "active_conversation"
     ERROR = "error"
 
 
@@ -28,6 +29,7 @@ class HandsFreeVoiceService:
         self.state = HandsFreeState.READY if enabled else HandsFreeState.DISABLED
         self.last_error: str | None = None
         self.last_error_stage: str | None = None
+        self.owner_verified = False
         self._stop, self._thread = Event(), None
 
     def start(self) -> None:
@@ -57,6 +59,27 @@ class HandsFreeVoiceService:
         self.state = HandsFreeState.PROCESSING
         return True
 
+    def process_active_command(self, text: str) -> str:
+        """Process one already-transcribed command in an owner session."""
+        if not self.owner_verified or self.state != HandsFreeState.ACTIVE_CONVERSATION:
+            raise VoicePipelineError("No verified active voice session")
+        normalized = text.casefold().strip(" .!?")
+        if normalized in {"go to sleep", "stand by", "stop listening", "sleep"}:
+            self.pipeline.tts.speak("Standing by.")
+            self.owner_verified = False
+            self.state = HandsFreeState.READY
+            return "Standing by."
+        try:
+            response = self.pipeline.on_text(text)
+        except Exception as error:
+            self.pipeline._stage_error("LLM", "Local model response failed", error)
+        try:
+            self.pipeline.tts.speak(response)
+        except Exception as error:
+            self.pipeline._stage_error("TTS", "Text-to-speech playback failed", error)
+        self.state = HandsFreeState.ACTIVE_CONVERSATION
+        return response
+
     def _run(self) -> None:
         while not self._stop.is_set():
             try:
@@ -66,16 +89,28 @@ class HandsFreeVoiceService:
                 self.pipeline.microphone.stop()
                 if not self.process_wake_sample(wake_audio):
                     continue
-                self.pipeline.microphone.start()
-                command = self.pipeline.microphone.capture(self.pipeline.speech_timeout)
-                self.pipeline.microphone.stop()
-                self.pipeline._process_audio(command)
-                self.state = HandsFreeState.READY
+                self.owner_verified = True
+                self.state = HandsFreeState.ACTIVE_CONVERSATION
+                self.pipeline.tts.speak("Yes, Boss. I'm listening.")
+                while not self._stop.is_set() and self.state == HandsFreeState.ACTIVE_CONVERSATION:
+                    self.pipeline.microphone.start()
+                    command = self.pipeline.microphone.capture(self.pipeline.speech_timeout)
+                    self.pipeline.microphone.stop()
+                    try:
+                        text = self.pipeline.stt.transcribe(command).strip()
+                    except Exception as error:
+                        self.pipeline._stage_error("STT", "Speech transcription failed", error)
+                    self.pipeline.last_transcription = text
+                    if not text:
+                        continue
+                    self.process_active_command(text)
+                    if self.state == HandsFreeState.READY:
+                        break
             except (VoicePipelineError, ValueError, RuntimeError) as error:
                 # A missed command or a transient local provider/device error
                 # must not silently disable the attended wake listener.  No
                 # audio is retained; the next bounded wake window starts fresh.
-                self.pipeline.microphone.stop(); self.last_error = str(error)[:300]
+                self.pipeline.microphone.stop(); self.owner_verified = False; self.last_error = str(error)[:300]
                 self.last_error_stage = self.pipeline.last_error_stage or "MICROPHONE"
                 self.pipeline.state = MicrophoneState.READY
                 self.state = HandsFreeState.READY

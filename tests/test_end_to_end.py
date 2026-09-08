@@ -45,6 +45,22 @@ class DesktopIntegrationTests(unittest.TestCase):
         factory.assert_called_once()
         pipeline.enable.assert_called_once()
 
+    def test_memory_commands_use_persistent_store(self) -> None:
+        app = create_application(self.settings)
+        saved = app.chat("Remember that my project is called MARS.", speak=False)
+        self.assertEqual(saved["message"], "I remember that.")
+        found = app.chat("What do you remember about my project?", speak=False)
+        self.assertIn("my project is called MARS", found["message"])
+        forgotten = app.chat("Forget that my project is called MARS.", speak=False)
+        self.assertEqual(forgotten["message"], "I forgot that memory.")
+
+    def test_capability_manifest_is_authoritative_and_registry_derived(self) -> None:
+        app = create_application(self.settings)
+        context = app.agent.conversation.system_prompt
+        self.assertIn("AUTHORITATIVE MARS RUNTIME CAPABILITIES", context)
+        self.assertIn('"launch_application"', context)
+        self.assertIn('"persistent":true', context)
+
 
 if __name__ == "__main__":
     unittest.main()

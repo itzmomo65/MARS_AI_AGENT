@@ -8,6 +8,7 @@ from time import perf_counter
 from typing import Any
 
 from mars.browser import BrowserLimits, BrowserService, VisibleBrowserProvider
+from mars.capabilities import build_capability_manifest, capability_prompt
 from mars.config import Settings
 from mars.context import ContextAssembler, ContextPolicy, MemoryRetriever
 from mars.core.agent import MARSAgent
@@ -66,6 +67,7 @@ class MarsApplication:
     def voice_status(self) -> dict[str, Any]:
         verifier = LocalAcousticSpeakerVerifier(self.settings.speaker_profile_path, threshold=self.settings.speaker_verification_threshold)  # type: ignore[arg-type]
         hands_free_state = getattr(self.hands_free_service, "state", None)
+        owner_verified = bool(getattr(self.hands_free_service, "owner_verified", False))
         hands_free_error = getattr(self.hands_free_service, "last_error", None) or self.hands_free_error
         error_stage = getattr(self.hands_free_service, "last_error_stage", None)
         microphone_error = hands_free_error if error_stage in {"MICROPHONE", "MIC_OPEN", "MIC_RECORD"} else None
@@ -77,11 +79,11 @@ class MarsApplication:
             "stt": f"error — {stt_error}" if stt_error else self.settings.stt_provider,
             "tts": f"error — {tts_error}" if tts_error else self.settings.tts_provider,
             "wake_word": self.settings.wake_word,
-            "wake_word_active": False,
+            "wake_word_active": str(hands_free_state) in {"listening", "ready"},
             "hands_free": self.settings.hands_free_enabled,
             "hands_free_state": str(hands_free_state or ("disabled" if not self.settings.hands_free_enabled else "starting")),
             "owner_voice": "enrolled" if verifier.is_enrolled() else "not_enrolled",
-            "speaker_verification": "ready",
+            "speaker_verification": "verified" if owner_verified else "ready",
             "hands_free_error": hands_free_error,
             "runtime_error_stage": error_stage,
             "audio_diagnostics": dict(getattr(self._voice_pipeline, "last_audio_diagnostics", {})),
@@ -184,14 +186,9 @@ def create_application(settings: Settings | None = None) -> MarsApplication:
     browser = BrowserService(VisibleBrowserProvider(), BrowserLimits(settings.max_browser_navigation, settings.max_browser_clicks, settings.max_browser_text_entries, max_extracted_text=settings.max_browser_extracted_text, max_operation_seconds=settings.browser_operation_timeout_seconds))
     memory = SQLiteMemoryStore(settings.data_dir / "mars.db")
     capabilities = (
-        " Runtime capability facts supplied by MARS (not guesses): "
-        f"local text-to-speech is {'available' if settings.tts_provider == 'local' else 'unavailable'}; "
-        f"local speech-to-text is {'available' if settings.stt_provider == 'local' else 'unavailable'}; "
-        f"microphone access is {'configured' if settings.voice_enabled else 'disabled'}; "
-        f"the ARISE wake word is {'enabled' if settings.hands_free_enabled else 'available only in attended voice mode'}; "
-        "owner verification is required for hands-free commands. "
-        "Do not describe MARS as text-only when local TTS is available. "
-        "Voice replies are spoken only through the attended voice pipeline or an explicit local voice test."
+        " Runtime capability facts are generated from the live registry and settings. "
+        f"local text-to-speech is {'available' if settings.tts_provider == 'local' else 'unavailable'}. "
+        "Do not describe MARS as text-only when local TTS is available."
     )
     registry = create_default_registry(
         filesystem_service=filesystem,
@@ -200,7 +197,8 @@ def create_application(settings: Settings | None = None) -> MarsApplication:
         vision_service=vision,
         browser_service=browser,
     )
-    agent = MARSAgent(provider, registry, allowed_permissions=settings.allowed_permissions, memory_store=memory, conversation=ConversationContext(SYSTEM_PROMPT + capabilities), context_assembler=ContextAssembler(MemoryRetriever(memory), ContextPolicy(settings.max_context_memories, settings.max_context_characters)))
+    manifest = build_capability_manifest(settings, registry, providers)
+    agent = MARSAgent(provider, registry, allowed_permissions=settings.allowed_permissions, memory_store=memory, conversation=ConversationContext(SYSTEM_PROMPT + capabilities + capability_prompt(manifest)), context_assembler=ContextAssembler(MemoryRetriever(memory), ContextPolicy(settings.max_context_memories, settings.max_context_characters)))
     tasks = TaskManager(agent, PlanValidator(agent.registry), TaskLimits(settings.task_max_steps, settings.task_max_tool_calls, settings.task_max_retries, settings.task_max_confirmations, settings.task_max_output_size, settings.task_max_execution_seconds, settings.retry_backoff_seconds), SQLiteTaskStore(settings.data_dir / "tasks.db"))
     workflows = WorkflowExecutor(tasks, SQLiteWorkflowStore(settings.data_dir / "tasks.db"))
     scheduler = SchedulerService(SQLiteSchedulerStore(settings.data_dir / "tasks.db"), workflows, max_jobs=settings.max_scheduled_jobs, max_executions_per_run=settings.max_scheduled_executions_per_interval)
