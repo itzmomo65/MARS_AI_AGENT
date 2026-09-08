@@ -103,9 +103,10 @@ class MarsApplication:
         started = perf_counter()
         routed = DesktopIntentRouter(self.agent).route(message)
         if routed is None:
+            llm_started = perf_counter()
             response = self.agent.chat_with_tools(message)  # no frontend confirmation is authorization
             result = {"message": response.message.content, "provider": response.provider, "model": response.model}
-            self.last_timing = {"route": "llm", "response_seconds": round(perf_counter() - started, 3)}
+            self.last_timing = {"route": "llm", "llm_seconds": round(perf_counter() - llm_started, 3), "response_seconds": round(perf_counter() - started, 3)}
         else:
             result = {"message": routed.message, "provider": "mars_router", "model": "deterministic"}
             self.last_timing = {"route": routed.tool, "response_seconds": round(routed.elapsed_seconds, 3)}

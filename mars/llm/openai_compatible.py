@@ -66,6 +66,12 @@ class OpenAICompatibleLLMProvider(LLMProvider):
         }
         if request.available_tools:
             payload["tools"] = [self._tool_definition(tool) for tool in request.available_tools]
+        # Ollama's OpenAI-compatible endpoint accepts max_tokens and keeps the
+        # model resident between requests. A bounded completion avoids long
+        # rambling responses while preserving the configured local model.
+        if self.base_url.startswith(("http://localhost", "http://127.0.0.1")):
+            payload["max_tokens"] = 256
+            payload["keep_alive"] = "10m"
 
         body = json.dumps(payload).encode("utf-8")
         headers = {"Content-Type": "application/json"}

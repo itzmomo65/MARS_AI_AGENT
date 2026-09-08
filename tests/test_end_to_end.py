@@ -26,6 +26,13 @@ class DesktopIntegrationTests(unittest.TestCase):
         self.assertEqual(app.last_timing["route"], "calculator")
         pipeline.return_value.tts.speak.assert_called_once_with("The answer is 100.")
 
+    def test_greeting_routes_without_waiting_for_the_llm(self) -> None:
+        app = create_application(self.settings)
+        with patch.object(app.agent, "chat_with_tools") as llm:
+            result = app.chat("hi", speak=False)
+        self.assertEqual(result["message"], "Hello. How can I help?")
+        llm.assert_not_called()
+
     def test_calculator_and_youtube_use_fixed_controlled_targets(self) -> None:
         app = create_application(self.settings)
         with patch("mars.windows.launch.os.startfile", create=True) as launch, patch("mars.browser.visible.webbrowser.open_new_tab", return_value=True) as browser:

@@ -40,6 +40,8 @@ class DesktopIntentRouter:
                 return RoutedResponse("I remember that.", "memory_save", perf_counter() - started)
             except (ValueError, RuntimeError) as error:
                 return RoutedResponse(f"I could not save that memory: {error}", "memory_save", perf_counter() - started)
+        if normalized in {"hi", "hello", "hey", "hey mars", "good morning", "good afternoon", "good evening"}:
+            return RoutedResponse("Hello. How can I help?", "greeting", perf_counter() - started)
         if normalized.startswith("what do you remember") or normalized.startswith("what do you know about my project"):
             query = text.strip()
             if " about " in normalized:
