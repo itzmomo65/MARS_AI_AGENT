@@ -133,6 +133,9 @@ class VoicePipeline:
             "rms": round(rms, 2),
             "vad_decision": "speech_candidate" if peak > 0 else "silence",
         }
+        device_name = getattr(self.microphone, "selected_device_name", None)
+        if device_name:
+            self.last_audio_diagnostics["input_device"] = str(device_name)[:160]
         logger.info("AUDIO_VALIDATION")
         if not audio.data or audio.sample_rate <= 0:
             self._plain_error("AUDIO_VALIDATION", "Audio validation failed: no usable microphone audio was captured")

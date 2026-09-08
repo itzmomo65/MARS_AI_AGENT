@@ -36,9 +36,11 @@ class SoundDeviceMicrophone:
         if sample_rate <= 0 or max_duration <= 0 or max_audio_bytes <= 0:
             raise ValueError("microphone limits must be positive")
         self.sample_rate = sample_rate
+        self.capture_sample_rate = sample_rate
         self.max_duration = max_duration
         self.max_audio_bytes = max_audio_bytes
         self.device = device
+        self.selected_device_name: str | None = None
         self._started = False
 
     def _backend(self):
@@ -51,12 +53,63 @@ class SoundDeviceMicrophone:
         # Checking the selected input before capture gives a useful, local error
         # without starting a background stream.
         try:
-            self._backend().check_input_settings(device=self.device, samplerate=self.sample_rate, channels=1)
+            backend = self._backend()
+            # Windows often exposes a ``Microsoft Sound Mapper`` alias before
+            # the real capture endpoint.  That alias can be silent for a
+            # packaged process even though the physical microphone works.
+            # Resolve a physical input endpoint once, without persisting audio
+            # or changing the user's system default device.
+            if self.device is None:
+                self.device = self._physical_input_device(backend)
+            query = getattr(backend, "query_devices", None)
+            info = query(self.device, "input") if callable(query) else {}
+            self.selected_device_name = str(info.get("name", ""))[:160] or None
+            try:
+                backend.check_input_settings(device=self.device, samplerate=self.capture_sample_rate, channels=1)
+            except Exception as first_error:
+                # Some Windows Realtek endpoints expose only their native
+                # shared-mode rate (commonly 44.1/48 kHz).  PortAudio cannot
+                # open those devices at 16 kHz, so negotiate the endpoint's
+                # advertised rate and let Whisper consume that WAV directly.
+                if not callable(query):
+                    raise first_error
+                native_rate = int(round(float(info.get("default_samplerate", 0))))
+                if native_rate <= 0 or native_rate == self.capture_sample_rate:
+                    raise first_error
+                backend.check_input_settings(device=self.device, samplerate=native_rate, channels=1)
+                self.capture_sample_rate = native_rate
         except LocalVoiceError:
             raise
         except Exception as error:
             raise LocalVoiceError(f"Local microphone is unavailable: {_failure_detail(error)}") from error
         self._started = True
+
+    @staticmethod
+    def _physical_input_device(backend):
+        query = getattr(backend, "query_devices", None)
+        if not callable(query):
+            return None
+        preferred = []
+        try:
+            devices = query()
+        except Exception:
+            return None
+        for index, info in enumerate(devices):
+            if int(info.get("max_input_channels", 0)) < 1:
+                continue
+            name = str(info.get("name", ""))
+            lowered = name.casefold()
+            if any(token in lowered for token in ("sound mapper", "stereo mix", "pc speaker", "primary sound")):
+                continue
+            score = 0
+            if "microphone" in lowered or "mic" in lowered:
+                score += 2
+            if "array" in lowered:
+                score += 1
+            preferred.append((score, index))
+        if preferred:
+            return max(preferred)[1]
+        return None
 
     def stop(self) -> None:
         self._started = False
@@ -67,12 +120,12 @@ class SoundDeviceMicrophone:
         if timeout <= 0:
             raise LocalVoiceError("Recording duration must be positive")
         duration = min(timeout, self.max_duration)
-        frames = int(self.sample_rate * duration)
+        frames = int(self.capture_sample_rate * duration)
         if frames * 2 > self.max_audio_bytes:
             raise LocalVoiceError("Configured recording exceeds the audio size limit")
         try:
             backend = self._backend()
-            recording = backend.rec(frames, device=self.device, samplerate=self.sample_rate, channels=1, dtype="int16", blocking=True)
+            recording = backend.rec(frames, device=self.device, samplerate=self.capture_sample_rate, channels=1, dtype="int16", blocking=True)
             data = recording.tobytes()
         except LocalVoiceError:
             raise
@@ -80,7 +133,7 @@ class SoundDeviceMicrophone:
             raise LocalVoiceError(f"Local microphone recording failed: {_failure_detail(error)}") from error
         if not data or len(data) > self.max_audio_bytes:
             raise LocalVoiceError("Captured audio is invalid or exceeds the size limit")
-        return AudioChunk(data=data, sample_rate=self.sample_rate)
+        return AudioChunk(data=data, sample_rate=self.capture_sample_rate)
 
 
 class FasterWhisperSpeechToText:
