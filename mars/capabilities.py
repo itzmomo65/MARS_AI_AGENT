@@ -28,6 +28,7 @@ def build_capability_manifest(settings: Any, registry: Any, providers: Any, voic
         "tasks": {"planner": True, "checkpoints": True, "cancellation": True, "retries": True, "confirmations": True},
         "workflows": {"execution": True, "scheduling": True, "recovery": True},
         "browser": {"visible_navigation": "open_url" in tools, "controlled_tools": [name for name in tools if name.startswith(("open_url", "read_page", "page_", "current_url", "click_browser", "enter_browser"))]},
+        "web": {"research": "web_search" in tools, "fetch": "web_fetch" in tools, "read_only": True, "untrusted_sources": True},
         "windows": {"allowlisted_applications": sorted(settings.allowed_applications | frozenset({"calculator"})), "tools": [name for name in tools if name.startswith(("launch_application", "get_", "list_"))]},
     }
 

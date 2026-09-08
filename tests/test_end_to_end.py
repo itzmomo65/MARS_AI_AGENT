@@ -60,6 +60,19 @@ class DesktopIntegrationTests(unittest.TestCase):
         self.assertIn("AUTHORITATIVE MARS RUNTIME CAPABILITIES", context)
         self.assertIn('"launch_application"', context)
         self.assertIn('"persistent":true', context)
+        self.assertIn('"web":{"fetch":true', context)
+        self.assertIn('"research":true', context)
+
+    def test_web_search_is_a_controlled_deterministic_route(self) -> None:
+        app = create_application(self.settings)
+        # The route must select the registered web tool before an LLM call.
+        with patch.object(app.agent, "execute_tool") as execute:
+            execute.return_value.success = True
+            execute.return_value.output = {"results": [{"title": "Latest AI", "url": "https://example.com"}]}
+            response = app.chat("search the web for latest AI", speak=False)
+        self.assertEqual(response["provider"], "mars_router")
+        execute.assert_called_once()
+        self.assertEqual(execute.call_args.args[0], "web_search")
 
 
 if __name__ == "__main__":

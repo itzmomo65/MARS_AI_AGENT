@@ -32,6 +32,7 @@ from mars.windows import WindowsAgent
 from mars.windows.agent import WindowsLimits
 from mars.paths import runtime_configuration_path
 from mars.intent import DesktopIntentRouter
+from mars.tools.web import register_web_tools
 
 
 class MarsApplication:
@@ -197,6 +198,7 @@ def create_application(settings: Settings | None = None) -> MarsApplication:
         vision_service=vision,
         browser_service=browser,
     )
+    register_web_tools(registry)
     manifest = build_capability_manifest(settings, registry, providers)
     agent = MARSAgent(provider, registry, allowed_permissions=settings.allowed_permissions, memory_store=memory, conversation=ConversationContext(SYSTEM_PROMPT + capabilities + capability_prompt(manifest)), context_assembler=ContextAssembler(MemoryRetriever(memory), ContextPolicy(settings.max_context_memories, settings.max_context_characters)))
     tasks = TaskManager(agent, PlanValidator(agent.registry), TaskLimits(settings.task_max_steps, settings.task_max_tool_calls, settings.task_max_retries, settings.task_max_confirmations, settings.task_max_output_size, settings.task_max_execution_seconds, settings.retry_backoff_seconds), SQLiteTaskStore(settings.data_dir / "tasks.db"))

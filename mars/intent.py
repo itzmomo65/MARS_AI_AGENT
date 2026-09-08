@@ -63,6 +63,16 @@ class DesktopIntentRouter:
             return self._result("open_url", {"url": "https://www.youtube.com"}, "Opened YouTube in your default browser.", started)
         if normalized in {"open browser", "launch browser", "start browser"}:
             return self._result("open_url", {"url": "https://www.google.com"}, "Opened your default browser.", started)
+        if normalized.startswith(("search the web for ", "search the internet for ", "search online for ")):
+            query = re.sub(r"^(?:search the web|search the internet|search online) for\s+", "", text.strip(), flags=re.I)
+            result = self.agent.execute_tool("web_search", {"query": query})
+            if not result.success:
+                return self._failure(result, started)
+            rows = result.output.get("results", [])
+            if not rows:
+                return RoutedResponse(f"I found no public web results for {query}.", "web_search", perf_counter() - started)
+            summary = "; ".join(f"{row['title']} ({row['url']})" for row in rows[:3])
+            return RoutedResponse(f"Web results for {query}: {summary}", "web_search", perf_counter() - started)
         if normalized in {"what time is it", "what time is it?", "tell me the time", "current time"}:
             result = self.agent.execute_tool("time", {})
             return RoutedResponse(f"The local time is {result.output['iso']}.", "time", perf_counter() - started) if result.success else self._failure(result, started)
