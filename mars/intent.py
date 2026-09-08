@@ -23,6 +23,7 @@ class DesktopIntentRouter:
     """Route only obvious requests before an LLM can invent capabilities."""
 
     _number_words = {"plus": "+", "minus": "-", "times": "*", "multiplied by": "*", "divided by": "/"}
+    _current_markers = ("today", "latest", "current", "recent", "this week", "this month", "new release", "breaking", "2026")
 
     def __init__(self, agent: MARSAgent) -> None:
         self.agent = agent
@@ -65,14 +66,9 @@ class DesktopIntentRouter:
             return self._result("open_url", {"url": "https://www.google.com"}, "Opened your default browser.", started)
         if normalized.startswith(("search the web for ", "search the internet for ", "search online for ")):
             query = re.sub(r"^(?:search the web|search the internet|search online) for\s+", "", text.strip(), flags=re.I)
-            result = self.agent.execute_tool("web_search", {"query": query})
-            if not result.success:
-                return self._failure(result, started)
-            rows = result.output.get("results", [])
-            if not rows:
-                return RoutedResponse(f"I found no public web results for {query}.", "web_search", perf_counter() - started)
-            summary = "; ".join(f"{row['title']} ({row['url']})" for row in rows[:3])
-            return RoutedResponse(f"Web results for {query}: {summary}", "web_search", perf_counter() - started)
+            return self._web_search(query, started)
+        if any(marker in normalized for marker in self._current_markers) and any(word in normalized for word in ("news", "model", "release", "ai", "technology", "tool", "version", "happened")):
+            return self._web_search(text.strip(), started)
         if normalized in {"what time is it", "what time is it?", "tell me the time", "current time"}:
             result = self.agent.execute_tool("time", {})
             return RoutedResponse(f"The local time is {result.output['iso']}.", "time", perf_counter() - started) if result.success else self._failure(result, started)
@@ -81,6 +77,16 @@ class DesktopIntentRouter:
             result = self.agent.execute_tool("calculator", {"expression": expression})
             return RoutedResponse(f"The answer is {result.output['result']}.", "calculator", perf_counter() - started) if result.success else self._failure(result, started)
         return None
+
+    def _web_search(self, query: str, started: float) -> RoutedResponse:
+        result = self.agent.execute_tool("web_search", {"query": query})
+        if not result.success:
+            return self._failure(result, started)
+        rows = result.output.get("results", [])
+        if not rows:
+            return RoutedResponse(f"I found no public web results for {query}.", "web_search", perf_counter() - started)
+        summary = "; ".join(f"{row['title']} ({row['url']})" for row in rows[:3])
+        return RoutedResponse(f"Web results for {query}: {summary}", "web_search", perf_counter() - started)
 
     def _result(self, tool: str, arguments: dict[str, Any], success: str, started: float) -> RoutedResponse:
         result = self.agent.execute_tool(tool, arguments)

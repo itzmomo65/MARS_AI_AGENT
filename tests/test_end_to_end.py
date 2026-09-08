@@ -74,6 +74,15 @@ class DesktopIntegrationTests(unittest.TestCase):
         execute.assert_called_once()
         self.assertEqual(execute.call_args.args[0], "web_search")
 
+    def test_current_information_uses_web_search_without_llm(self) -> None:
+        app = create_application(self.settings)
+        with patch.object(app.agent, "execute_tool") as execute:
+            execute.return_value.success = True
+            execute.return_value.output = {"results": [{"title": "AI news", "url": "https://example.com"}]}
+            response = app.chat("What is the latest AI news today?", speak=False)
+        self.assertEqual(response["provider"], "mars_router")
+        self.assertEqual(execute.call_args.args[0], "web_search")
+
 
 if __name__ == "__main__":
     unittest.main()

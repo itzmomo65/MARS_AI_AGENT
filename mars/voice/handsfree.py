@@ -69,10 +69,13 @@ class HandsFreeVoiceService:
             self.owner_verified = False
             self.state = HandsFreeState.READY
             return "Standing by."
+        self.state = HandsFreeState.PROCESSING
         try:
             response = self.pipeline.on_text(text)
         except Exception as error:
             self.pipeline._stage_error("LLM", "Local model response failed", error)
+            self.state = HandsFreeState.READY
+            return "I couldn't process that command."
         try:
             self.pipeline.tts.speak(response)
         except Exception as error:
