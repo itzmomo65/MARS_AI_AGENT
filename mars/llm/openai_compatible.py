@@ -35,12 +35,14 @@ class OpenAICompatibleLLMProvider(LLMProvider):
         timeout: float = 30.0,
         temperature: float = 0.2,
         require_api_key: bool = False,
+        native_ollama: bool = False,
     ) -> None:
         self.model = model.strip()
         self.base_url = base_url.strip().rstrip("/")
         self.api_key = api_key.strip() if api_key else None
         self.timeout = timeout
         self.temperature = temperature
+        self.native_ollama = native_ollama
         self._validate_configuration(require_api_key)
 
     def _validate_configuration(self, require_api_key: bool) -> None:
@@ -73,11 +75,25 @@ class OpenAICompatibleLLMProvider(LLMProvider):
             payload["max_tokens"] = 256
             payload["keep_alive"] = "10m"
 
+        endpoint = self._endpoint()
+        if self.native_ollama and self.base_url.startswith(("http://localhost", "http://127.0.0.1")) and not request.available_tools:
+            # Ollama's native API exposes Qwen's reasoning switch. The
+            # OpenAI-compatible shim otherwise spends several seconds
+            # producing hidden reasoning before returning a short answer.
+            parsed = urlparse(self.base_url)
+            endpoint = f"{parsed.scheme}://{parsed.netloc}/api/chat"
+            payload = {
+                "model": self.model,
+                "messages": self._messages(request),
+                "stream": False,
+                "think": False,
+                "keep_alive": "10m",
+                "options": {"temperature": self.temperature, "num_predict": 256},
+            }
         body = json.dumps(payload).encode("utf-8")
         headers = {"Content-Type": "application/json"}
         if self.api_key:
             headers["Authorization"] = f"Bearer {self.api_key}"
-        endpoint = self._endpoint()
         logger.info("LLM request started: provider=%s model=%s", self.name, self.model)
         started = perf_counter()
         try:
@@ -149,8 +165,13 @@ class OpenAICompatibleLLMProvider(LLMProvider):
     def _response(self, raw_response: bytes) -> ChatResponse:
         try:
             payload = json.loads(raw_response.decode("utf-8"))
-            choice = payload["choices"][0]
-            message_payload = choice["message"]
+            if "message" in payload and "choices" not in payload:
+                message_payload = payload["message"]
+                provider_model = payload.get("model", self.model)
+            else:
+                choice = payload["choices"][0]
+                message_payload = choice["message"]
+                provider_model = payload.get("model", self.model)
             content = message_payload.get("content") or ""
             if not isinstance(content, str):
                 raise TypeError("content is not text")
@@ -163,7 +184,7 @@ class OpenAICompatibleLLMProvider(LLMProvider):
         return ChatResponse(
             message=Message(Role.ASSISTANT, content, tool_calls=tool_calls),
             provider=self.name,
-            model=payload.get("model", self.model),
+            model=provider_model,
             usage=usage,
             tool_calls=tool_calls,
         )
