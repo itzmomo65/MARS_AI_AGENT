@@ -451,13 +451,18 @@ def run_voice_command(agent: MARSAgent, parts: list[str], settings: Settings) ->
                 "MARS, please prepare my local assistant.",
                 "My voice unlocks only my local MARS assistant.",
             )
+            if settings.speaker_model.casefold() == "ecapa":
+                phrases += (
+                    "ARISE, I am the owner of this MARS assistant.",
+                    "MARS, listen only to my verified voice.",
+                )
             duration = min(settings.speech_timeout, 8.0)
             samples = []
             print("Owner voice enrollment starting. Microphone is being prepared.", flush=True)
-            print(f"You will record 3 samples, about {duration:g} seconds each. Raw audio stays in memory only.", flush=True)
+            print(f"You will record {len(phrases)} samples, about {duration:g} seconds each. Raw audio stays in memory only.", flush=True)
             pipeline.enable()
             for index, phrase in enumerate(phrases, start=1):
-                print(f"Sample {index}/3 — get ready. Please say: {phrase}", flush=True)
+                print(f"Sample {index}/{len(phrases)} — get ready. Please say: {phrase}", flush=True)
                 print("Recording now — please speak.", flush=True)
                 try:
                     pipeline.microphone.start()
