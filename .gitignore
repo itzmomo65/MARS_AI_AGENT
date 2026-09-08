@@ -25,3 +25,4 @@ voice-runtime-package*.log
 tts-sapi-package*/
 tts-sapi-package*.log
 e2e-package*/
+audit-quarantine/

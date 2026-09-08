@@ -5,6 +5,7 @@ from io import StringIO
 from pathlib import Path
 import tempfile
 import unittest
+import base64
 from unittest.mock import patch
 
 from mars.cli import run_voice_command
@@ -67,7 +68,9 @@ class OwnerVoiceTests(unittest.TestCase):
             launcher = enable_startup(executable)
             self.assertEqual(launcher, startup_launcher_path())
             contents = launcher.read_text(encoding="ascii")
-            self.assertIn("--hands-free", contents)
+            decoded = base64.b64decode(contents.split("-EncodedCommand ", 1)[1].strip()).decode("utf-16-le")
+            self.assertIn(str(executable), decoded)
+            self.assertIn("--hands-free", decoded)
             self.assertNotIn("MARS_LOCAL_MODEL=", contents)
             self.assertNotIn("MARS_LLM_TIMEOUT=", contents)
             self.assertNotIn("never-write-me", contents)
