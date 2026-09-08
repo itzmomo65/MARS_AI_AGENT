@@ -56,6 +56,7 @@ class Settings:
     hands_free_enabled: bool = False
     hands_free_listen_seconds: float = 2.0
     speaker_verification_threshold: float = 0.90
+    speaker_model: str = "legacy"
     speaker_profile_path: Path | None = None
     vision_enabled: bool = False
     max_image_bytes: int = 5_000_000
@@ -156,6 +157,7 @@ class Settings:
             hands_free_enabled=str(configured("MARS_HANDS_FREE_ENABLED", "hands_free_enabled", "false")).lower() in {"1", "true", "yes"},
             hands_free_listen_seconds=float(os.getenv("MARS_HANDS_FREE_LISTEN_SECONDS", "2")),
             speaker_verification_threshold=float(os.getenv("MARS_SPEAKER_VERIFICATION_THRESHOLD", "0.90")),
+            speaker_model=str(configured("MARS_SPEAKER_MODEL", "speaker_model", "legacy")),
             speaker_profile_path=Path(os.getenv("MARS_SPEAKER_PROFILE_PATH")) if os.getenv("MARS_SPEAKER_PROFILE_PATH") else data_dir / "owner_voice_profile.json",
             vision_enabled=os.getenv("MARS_VISION_ENABLED", "false").lower() in {"1", "true", "yes"},
             max_image_bytes=int(os.getenv("MARS_MAX_IMAGE_BYTES", "5000000")),

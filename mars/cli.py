@@ -27,7 +27,7 @@ from mars.scheduler import SQLiteSchedulerStore, SchedulerService
 from mars.service import BackgroundService
 from mars.notifications import NotificationManager
 from datetime import datetime, timezone
-from mars.voice import LocalAcousticSpeakerVerifier, VoicePipelineError, create_voice_pipeline
+from mars.voice import VoicePipelineError, create_speaker_verifier, create_voice_pipeline
 from mars.voice.local import FasterWhisperSpeechToText, SoundDeviceMicrophone, WindowsLocalTextToSpeech
 from mars.voice.cli import voice_status
 from mars.voice.startup import disable_startup, enable_startup, startup_launcher_path
@@ -385,14 +385,14 @@ def run_llm_command(manager: ProviderManager, parts: list[str]) -> int:
 
 def run_voice_command(agent: MARSAgent, parts: list[str], settings: Settings) -> int:
     if len(parts) < 2 or parts[1] == "status":
-        verifier = LocalAcousticSpeakerVerifier(settings.speaker_profile_path, threshold=settings.speaker_verification_threshold)  # type: ignore[arg-type]
+        verifier = create_speaker_verifier(settings.speaker_profile_path, threshold=settings.speaker_verification_threshold, model=settings.speaker_model)  # type: ignore[arg-type]
         print(voice_status(settings.voice_enabled, settings.wake_word, settings.stt_provider, settings.tts_provider, hands_free=settings.hands_free_enabled, enrolled=verifier.is_enrolled()))
         return 0
     operation = parts[1]
     # Removing the local profile must remain possible even if optional audio
     # packages are not installed or an audio device is unavailable.
     if operation == "clear-owner":
-        LocalAcousticSpeakerVerifier(settings.speaker_profile_path, threshold=settings.speaker_verification_threshold).clear_owner_voice()  # type: ignore[arg-type]
+        create_speaker_verifier(settings.speaker_profile_path, threshold=settings.speaker_verification_threshold, model=settings.speaker_model).clear_owner_voice()  # type: ignore[arg-type]
         print("Owner voice profile removed")
         return 0
     if operation == "diagnose":
@@ -407,7 +407,7 @@ def run_voice_command(agent: MARSAgent, parts: list[str], settings: Settings) ->
             microphone.start(); microphone.stop()
             FasterWhisperSpeechToText(settings.stt_model, max_audio_bytes=settings.max_voice_audio_bytes, language=settings.voice_language, allow_model_download=settings.stt_allow_model_download)._get_model()
             WindowsLocalTextToSpeech(settings.tts_voice)._get_engine()
-            verifier = LocalAcousticSpeakerVerifier(settings.speaker_profile_path, threshold=settings.speaker_verification_threshold)  # type: ignore[arg-type]
+            verifier = create_speaker_verifier(settings.speaker_profile_path, threshold=settings.speaker_verification_threshold, model=settings.speaker_model)  # type: ignore[arg-type]
             model_reachable = False
             if settings.local_model:
                 try:
@@ -445,7 +445,7 @@ def run_voice_command(agent: MARSAgent, parts: list[str], settings: Settings) ->
         elif operation == "enroll":
             if not settings.voice_enabled:
                 raise ValueError("Set MARS_VOICE_ENABLED=true before enrollment")
-            verifier = LocalAcousticSpeakerVerifier(settings.speaker_profile_path, threshold=settings.speaker_verification_threshold)  # type: ignore[arg-type]
+            verifier = create_speaker_verifier(settings.speaker_profile_path, threshold=settings.speaker_verification_threshold, model=settings.speaker_model)  # type: ignore[arg-type]
             phrases = (
                 "ARISE MARS, this is my owner voice.",
                 "MARS, please prepare my local assistant.",

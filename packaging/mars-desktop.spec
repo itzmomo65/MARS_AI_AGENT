@@ -32,7 +32,7 @@ hiddenimports = [
 # scientific packages from the build environment.
 voice_runtime = (
     "sounddevice", "faster_whisper", "ctranslate2", "av", "onnxruntime",
-    "tokenizers", "pyttsx3", "comtypes", "win32com",
+    "tokenizers", "pyttsx3", "comtypes", "win32com", "speechbrain", "torch", "torchaudio",
 )
 if all(find_spec(package) is not None for package in voice_runtime):
     hiddenimports += [
@@ -41,8 +41,9 @@ if all(find_spec(package) is not None for package in voice_runtime):
         "faster_whisper.transcribe", "faster_whisper.utils", "faster_whisper.vad",
         "ctranslate2", "av", "onnxruntime", "tokenizers", "numpy",
         "pyttsx3", "pyttsx3.drivers.sapi5", "comtypes", "win32com.client", "pythonnet", "clr",
+        "speechbrain", "speechbrain.inference.speaker", "torch", "torchaudio",
     ]
-    for package in ("faster_whisper", "ctranslate2", "av", "onnxruntime", "tokenizers", "numpy", "pyttsx3", "comtypes", "win32com"):
+    for package in ("faster_whisper", "ctranslate2", "av", "onnxruntime", "tokenizers", "numpy", "pyttsx3", "comtypes", "win32com", "speechbrain", "torch", "torchaudio"):
         datas += collect_data_files(package)
         binaries += collect_dynamic_libs(package)
 

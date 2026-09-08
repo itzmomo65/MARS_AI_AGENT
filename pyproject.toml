@@ -13,7 +13,7 @@ dependencies = []
 [project.optional-dependencies]
 # All voice packages are optional.  The core remains offline and installable
 # without microphone, STT, or TTS support.
-voice = ["sounddevice>=0.4", "faster-whisper>=1.0", "pyttsx3>=2.90"]
+voice = ["sounddevice>=0.4", "faster-whisper>=1.0", "pyttsx3>=2.90", "speechbrain>=1.0"]
 desktop = ["pywebview>=6.2", "pythonnet>=3.1", "clr_loader>=0.3"]
 
 [project.scripts]

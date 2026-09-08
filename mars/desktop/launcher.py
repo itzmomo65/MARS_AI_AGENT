@@ -10,7 +10,7 @@ import webbrowser
 
 from mars.desktop.application import create_application
 from mars.desktop.server import create_server
-from mars.voice import HandsFreeVoiceService, LocalAcousticSpeakerVerifier, VoicePipelineError, create_voice_pipeline
+from mars.voice import HandsFreeVoiceService, VoicePipelineError, create_speaker_verifier, create_voice_pipeline
 from mars.voice.local import FasterWhisperSpeechToText, SoundDeviceMicrophone, WindowsLocalTextToSpeech
 from mars.paths import application_data_dir
 
@@ -86,7 +86,7 @@ def main(argv: list[str] | None = None) -> int:
             application.settings = settings
             try:
                 pipeline = create_voice_pipeline(settings, lambda text: application.chat(text)["message"])
-                verifier = LocalAcousticSpeakerVerifier(settings.speaker_profile_path, threshold=settings.speaker_verification_threshold)  # type: ignore[arg-type]
+                verifier = create_speaker_verifier(settings.speaker_profile_path, threshold=settings.speaker_verification_threshold, model=settings.speaker_model)  # type: ignore[arg-type]
                 hands_free = HandsFreeVoiceService(pipeline, verifier, enabled=True, listen_seconds=settings.hands_free_listen_seconds)
                 hands_free.start()
                 application.hands_free_service = hands_free

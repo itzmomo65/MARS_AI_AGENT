@@ -58,6 +58,9 @@ _PACKAGED_DEFAULTS: dict[str, object] = {
     "voice_enabled": True,
     "hands_free_enabled": True,
     "wake_word": "ARISE",
+    # Keep the lightweight verifier as the safe default for packaged startup;
+    # ECAPA is opt-in after local model validation and owner re-enrollment.
+    "speaker_model": "legacy",
 }
 _PACKAGED_CONFIG_KEYS = frozenset((*_PACKAGED_DEFAULTS, "voice_microphone_device"))
 

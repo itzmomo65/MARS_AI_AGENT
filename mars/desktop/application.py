@@ -26,7 +26,7 @@ from mars.notifications import NotificationManager
 from mars.tasks.manager import TaskLimits
 from mars.tools.builtin import create_default_registry
 from mars.vision import MockVisionProvider, VisionLimits, VisionPermission, VisionService
-from mars.voice import LocalAcousticSpeakerVerifier, create_voice_pipeline
+from mars.voice import create_speaker_verifier, create_voice_pipeline
 from mars.voice.local import WindowsLocalTextToSpeech
 from mars.windows import WindowsAgent
 from mars.windows.agent import WindowsLimits
@@ -66,7 +66,7 @@ class MarsApplication:
         return [] if not self.service else self.service.notifications.list()
 
     def voice_status(self) -> dict[str, Any]:
-        verifier = LocalAcousticSpeakerVerifier(self.settings.speaker_profile_path, threshold=self.settings.speaker_verification_threshold)  # type: ignore[arg-type]
+        verifier = create_speaker_verifier(self.settings.speaker_profile_path, threshold=self.settings.speaker_verification_threshold, model=self.settings.speaker_model)  # type: ignore[arg-type]
         hands_free_state = getattr(self.hands_free_service, "state", None)
         owner_verified = bool(getattr(self.hands_free_service, "owner_verified", False))
         hands_free_error = getattr(self.hands_free_service, "last_error", None) or self.hands_free_error
