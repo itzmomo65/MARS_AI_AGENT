@@ -106,7 +106,8 @@ class MarsApplication:
         routed = DesktopIntentRouter(self.agent).route(message)
         if routed is None:
             llm_started = perf_counter()
-            response = self.agent.chat_with_tools(message)  # no frontend confirmation is authorization
+            tool_markers = ("open ", "launch ", "start ", "search ", "browse", "file", "folder", "remember", "forget", "task", "schedule", "calculate", "latest", "current", "today", "time")
+            response = self.agent.chat_with_tools(message) if any(marker in message.casefold() for marker in tool_markers) else self.agent.chat(message, include_tools=False)
             result = {"message": response.message.content, "provider": response.provider, "model": response.model}
             self.last_timing = {"route": "llm", "llm_seconds": round(perf_counter() - llm_started, 3), "response_seconds": round(perf_counter() - started, 3)}
         else:
@@ -204,7 +205,7 @@ def create_application(settings: Settings | None = None) -> MarsApplication:
     )
     register_web_tools(registry)
     manifest = build_capability_manifest(settings, registry, providers)
-    agent = MARSAgent(provider, registry, allowed_permissions=settings.allowed_permissions, memory_store=memory, conversation=ConversationContext(SYSTEM_PROMPT + capabilities + capability_prompt(manifest)), context_assembler=ContextAssembler(MemoryRetriever(memory), ContextPolicy(settings.max_context_memories, settings.max_context_characters)))
+    agent = MARSAgent(provider, registry, allowed_permissions=settings.allowed_permissions, memory_store=memory, conversation=ConversationContext(SYSTEM_PROMPT + capabilities + capability_prompt(manifest), max_messages=8), context_assembler=ContextAssembler(MemoryRetriever(memory), ContextPolicy(settings.max_context_memories, settings.max_context_characters)))
     tasks = TaskManager(agent, PlanValidator(agent.registry), TaskLimits(settings.task_max_steps, settings.task_max_tool_calls, settings.task_max_retries, settings.task_max_confirmations, settings.task_max_output_size, settings.task_max_execution_seconds, settings.retry_backoff_seconds), SQLiteTaskStore(settings.data_dir / "tasks.db"))
     workflows = WorkflowExecutor(tasks, SQLiteWorkflowStore(settings.data_dir / "tasks.db"))
     scheduler = SchedulerService(SQLiteSchedulerStore(settings.data_dir / "tasks.db"), workflows, max_jobs=settings.max_scheduled_jobs, max_executions_per_run=settings.max_scheduled_executions_per_interval)

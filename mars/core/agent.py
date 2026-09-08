@@ -38,14 +38,11 @@ class MARSAgent:
         self.conversation = conversation or ConversationContext()
         self.context_assembler = context_assembler
 
-    def chat(self, prompt: str) -> ChatResponse:
+    def chat(self, prompt: str, *, include_tools: bool = True) -> ChatResponse:
         if not prompt.strip():
             raise ValueError("Prompt cannot be empty")
         logger.info("Processing chat request")
-        request = self.conversation.request(
-            prompt,
-            available_tools=tuple(self.registry.discover()),
-        )
+        request = self.conversation.request(prompt, available_tools=tuple(self.registry.discover()) if include_tools else ())
         if self.context_assembler is not None:
             context_items = self.context_assembler.assemble(prompt, self.conversation.messages)
             request = ChatRequest(
@@ -57,6 +54,7 @@ class MARSAgent:
         response = self.provider.generate(request)
         self.conversation.add_response(response.message)
         return response
+
 
     def chat_with_tools(
         self,

@@ -33,6 +33,7 @@ class DesktopIntegrationTests(unittest.TestCase):
         self.assertEqual(result["message"], "Hello. How can I help?")
         llm.assert_not_called()
 
+
     def test_calculator_and_youtube_use_fixed_controlled_targets(self) -> None:
         app = create_application(self.settings)
         with patch("mars.windows.launch.os.startfile", create=True) as launch, patch("mars.browser.visible.webbrowser.open_new_tab", return_value=True) as browser:
