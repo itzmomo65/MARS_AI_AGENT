@@ -47,6 +47,8 @@ class MarsApplication:
         self.hands_free_service: Any | None = None
         self.workflows, self.scheduler, self.service = workflows, scheduler, service
         self._voice_pipeline: Any | None = None
+        self._speaker_verifier: Any | None = None
+        self._speaker_verifier_error: str | None = None
         self._tts_lock = Lock()
         self.last_timing: dict[str, float | str] = {}
 
@@ -66,7 +68,7 @@ class MarsApplication:
         return [] if not self.service else self.service.notifications.list()
 
     def voice_status(self) -> dict[str, Any]:
-        verifier = create_speaker_verifier(self.settings.speaker_profile_path, threshold=self.settings.speaker_verification_threshold, model=self.settings.speaker_model)  # type: ignore[arg-type]
+        verifier = self._get_speaker_verifier()
         hands_free_state = getattr(self.hands_free_service, "state", None)
         owner_verified = bool(getattr(self.hands_free_service, "owner_verified", False))
         hands_free_error = getattr(self.hands_free_service, "last_error", None) or self.hands_free_error
@@ -83,15 +85,29 @@ class MarsApplication:
             "wake_word_active": str(hands_free_state) in {"listening", "ready"},
             "hands_free": self.settings.hands_free_enabled,
             "hands_free_state": str(hands_free_state or ("disabled" if not self.settings.hands_free_enabled else "starting")),
-            "owner_voice": "enrolled" if verifier.is_enrolled() else "not_enrolled",
-            "owner_profile_path": str(verifier.profile_path),
-            "owner_profile_exists": verifier.profile_path.is_file(),
+            "owner_voice": "enrolled" if verifier is not None and verifier.is_enrolled() else "not_enrolled",
+            "owner_profile_path": str(getattr(verifier, "profile_path", self.settings.speaker_profile_path)),
+            "owner_profile_exists": bool(self.settings.speaker_profile_path and self.settings.speaker_profile_path.is_file()),
             "speaker_verification": "verified" if owner_verified else "ready",
-            "hands_free_error": hands_free_error,
+            "hands_free_error": hands_free_error or self._speaker_verifier_error,
             "runtime_error_stage": error_stage,
             "audio_diagnostics": dict(getattr(self._voice_pipeline, "last_audio_diagnostics", {})),
             "last_wake_transcription": str(getattr(self._voice_pipeline, "last_wake_transcription", "")),
         }
+
+    def _get_speaker_verifier(self):
+        """Create the owner verifier once; ECAPA model loading is expensive."""
+        if self._speaker_verifier is not None or self._speaker_verifier_error:
+            return self._speaker_verifier
+        try:
+            self._speaker_verifier = create_speaker_verifier(
+                self.settings.speaker_profile_path,
+                threshold=self.settings.speaker_verification_threshold,
+                model=self.settings.speaker_model,
+            )  # type: ignore[arg-type]
+        except (RuntimeError, ValueError) as error:
+            self._speaker_verifier_error = str(error)
+        return self._speaker_verifier
 
     def _pipeline(self):
         if self._voice_pipeline is None:
