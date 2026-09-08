@@ -45,9 +45,10 @@ class MARSAgent:
         request = self.conversation.request(prompt, available_tools=tuple(self.registry.discover()) if include_tools else ())
         if self.context_assembler is not None:
             context_items = self.context_assembler.assemble(prompt, self.conversation.messages)
+            context_text = self.context_assembler.as_text(context_items)
             request = ChatRequest(
                 messages=request.messages,
-                system_prompt=request.system_prompt,
+                system_prompt=(request.system_prompt + "\nRELEVANT PERSISTENT CONTEXT (use only when relevant):\n" + context_text) if context_text else request.system_prompt,
                 available_tools=request.available_tools,
                 metadata={"context_items": [item.as_dict() for item in context_items]},
             )

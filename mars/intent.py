@@ -51,6 +51,14 @@ class DesktopIntentRouter:
                 return RoutedResponse("I do not have a matching saved memory.", "memory_search", perf_counter() - started)
             summary = "; ".join(record.content for record in records[:5])
             return RoutedResponse(f"I found these saved memories: {summary}", "memory_search", perf_counter() - started)
+        if any(phrase in normalized for phrase in ("what did we decide", "continue the mars project", "continue fixing", "from our previous session", "yesterday")):
+            records = self.agent.recall(" ".join(word for word in normalized.split() if word not in {"what", "did", "we", "decide", "continue", "the", "mars", "project", "from", "our", "previous", "session", "yesterday"}))
+            if not records:
+                records = self.agent.recall()
+            if not records:
+                return RoutedResponse("I do not have a matching saved reference.", "memory_search", perf_counter() - started)
+            summary = "; ".join(record.content for record in records[:5])
+            return RoutedResponse(f"From our saved project context: {summary}", "memory_search", perf_counter() - started)
         if normalized.startswith("forget that ") or normalized.startswith("forget "):
             query = text.strip().split(" ", 1)[1].strip()
             if query.casefold().startswith("that "):

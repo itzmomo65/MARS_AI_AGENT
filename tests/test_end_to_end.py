@@ -62,6 +62,12 @@ class DesktopIntegrationTests(unittest.TestCase):
         forgotten = app.chat("Forget that my project is called MARS.", speak=False)
         self.assertEqual(forgotten["message"], "I forgot that memory.")
 
+    def test_previous_session_reference_is_loaded_from_persistent_memory(self) -> None:
+        app = create_application(self.settings)
+        app.chat("Remember that we decided to use qwen3.5:9b for MARS.", speak=False)
+        reference = app.chat("What did we decide about the model?", speak=False)
+        self.assertIn("qwen3.5:9b", reference["message"])
+
     def test_capability_manifest_is_authoritative_and_registry_derived(self) -> None:
         app = create_application(self.settings)
         context = app.agent.conversation.system_prompt
