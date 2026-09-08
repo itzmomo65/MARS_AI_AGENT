@@ -42,6 +42,7 @@ class VoicePipeline:
         self.speech_timeout = speech_timeout
         self.silence_timeout = silence_timeout
         self.last_transcription: str | None = None
+        self.last_wake_transcription: str = ""
         self.last_error: str | None = None
         self.last_error_stage: str | None = None
         self.last_audio_diagnostics: dict[str, object] = {}
@@ -83,7 +84,9 @@ class VoicePipeline:
     def listen_for_wake_word(self, audio: AudioChunk) -> bool:
         if self.state == MicrophoneState.DISABLED:
             return False
-        return self.wake_word.detect(audio)
+        detected = self.wake_word.detect(audio)
+        self.last_wake_transcription = str(getattr(self.wake_word, "last_transcription", ""))
+        return detected
 
     def wake_word_push_to_talk(self) -> str:
         """One attended, bounded wake-word check followed by the normal path.

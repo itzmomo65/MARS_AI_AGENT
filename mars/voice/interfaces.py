@@ -80,6 +80,10 @@ class TranscriptionWakeWordDetector:
         if not wake_word.strip():
             raise ValueError("wake_word cannot be empty")
         self.wake_word, self.stt = wake_word.casefold(), stt
+        self.last_transcription = ""
 
     def detect(self, audio: AudioChunk) -> bool:
-        return self.wake_word in self.stt.transcribe(audio).casefold()
+        fast = getattr(self.stt, "transcribe_fast", None)
+        text = fast(audio) if callable(fast) else self.stt.transcribe(audio)
+        self.last_transcription = text.strip()
+        return self.wake_word in self.last_transcription.casefold()

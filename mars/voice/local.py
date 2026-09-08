@@ -126,7 +126,7 @@ class FasterWhisperSpeechToText:
         if not audio.data or len(audio.data) > self.max_audio_bytes or audio.sample_rate <= 0:
             raise LocalVoiceError("Audio input is invalid or exceeds the size limit")
         try:
-            options = {"vad_filter": True}
+            options = {"vad_filter": True, "beam_size": 1, "best_of": 1, "temperature": 0.0, "condition_on_previous_text": False}
             if self.language:
                 options["language"] = self.language
             segments, _info = self._get_model().transcribe(self._wav(audio), **options)
@@ -135,6 +135,21 @@ class FasterWhisperSpeechToText:
             raise
         except Exception as error:
             raise LocalVoiceError(f"Local speech transcription failed: {_failure_detail(error)}") from error
+
+    def transcribe_fast(self, audio: AudioChunk) -> str:
+        """Low-latency bounded transcription used only for wake-word windows."""
+        if not audio.data or len(audio.data) > self.max_audio_bytes or audio.sample_rate <= 0:
+            raise LocalVoiceError("Audio input is invalid or exceeds the size limit")
+        try:
+            options = {"vad_filter": False, "beam_size": 1, "best_of": 1, "temperature": 0.0, "condition_on_previous_text": False, "without_timestamps": True}
+            if self.language:
+                options["language"] = self.language
+            segments, _info = self._get_model().transcribe(self._wav(audio), **options)
+            return "".join(segment.text for segment in segments).strip()
+        except LocalVoiceError:
+            raise
+        except Exception as error:
+            raise LocalVoiceError(f"Local wake-word transcription failed: {_failure_detail(error)}") from error
 
 
 class WindowsLocalTextToSpeech:
