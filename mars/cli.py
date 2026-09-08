@@ -473,10 +473,10 @@ def run_voice_command(agent: MARSAgent, parts: list[str], settings: Settings) ->
                 try:
                     verifier.validate_enrollment_sample(audio)
                 except ValueError as error:
-                    print(f"Sample {index}/3 rejected: {error}", flush=True)
+                    print(f"Sample {index}/{len(phrases)} rejected: {error}", flush=True)
                     raise ValueError(f"Enrollment stopped; retry from Sample 1. {error}") from None
                 samples.append(audio)
-                print(f"Sample {index}/3 accepted.", flush=True)
+                print(f"Sample {index}/{len(phrases)} accepted.", flush=True)
                 if index < len(phrases):
                     print("Next sample required. Wait for the next recording prompt.", flush=True)
             verifier.enroll_owner_voice(samples)
