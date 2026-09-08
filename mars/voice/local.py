@@ -94,6 +94,20 @@ class SoundDeviceMicrophone:
             devices = query()
         except Exception:
             return None
+        # Respect the user's Windows default input endpoint when it is a
+        # physical microphone. Virtual HAP/"HD Audio ... input" endpoints can
+        # return a prefilled buffer and make enrollment appear to finish
+        # instantly without recording the live voice.
+        try:
+            default = getattr(backend, "default", None)
+            default_id = default.device[0] if default is not None else None
+            if isinstance(default_id, int) and 0 <= default_id < len(devices):
+                default_name = str(devices[default_id].get("name", ""))
+                lowered = default_name.casefold()
+                if devices[default_id].get("max_input_channels", 0) and not any(token in lowered for token in ("sound mapper", "stereo mix", "pc speaker", "primary sound", "mic array input")):
+                    return default_id
+        except Exception:
+            pass
         for index, info in enumerate(devices):
             if int(info.get("max_input_channels", 0)) < 1:
                 continue
