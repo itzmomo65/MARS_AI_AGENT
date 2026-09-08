@@ -10,7 +10,7 @@ def build_capability_manifest(settings: Any, registry: Any, providers: Any, voic
     tools = [item.get("name", "") for item in registry.discover() if isinstance(item, dict)]
     return {
         "voice": {
-            "microphone": (voice_status or {}).get("microphone", "disabled"),
+            "microphone": (voice_status or {}).get("microphone", "ready" if settings.voice_enabled else "disabled"),
             "stt": (voice_status or {}).get("stt", settings.stt_provider),
             "tts": (voice_status or {}).get("tts", settings.tts_provider),
             "wake_word": settings.wake_word,

@@ -68,6 +68,7 @@ class DesktopIntegrationTests(unittest.TestCase):
         self.assertIn("AUTHORITATIVE MARS RUNTIME CAPABILITIES", context)
         self.assertIn('"launch_application"', context)
         self.assertIn('"persistent":true', context)
+        self.assertIn('"microphone":"ready"', context)
         self.assertIn('"web":{"fetch":true', context)
         self.assertIn('"research":true', context)
 
