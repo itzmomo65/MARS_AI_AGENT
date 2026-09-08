@@ -58,7 +58,7 @@ a = Analysis(
         # PyAV exposes optional analysis/ML integration points. MARS only uses
         # it to decode audio for faster-whisper, so do not bundle these unused
         # heavyweight packages if they happen to be present in the build env.
-        "pandas", "scipy", "torch", "matplotlib", "IPython",
+        "pandas", "scipy", "matplotlib", "IPython",
     ], noarchive=False,
 )
 pyz = PYZ(a.pure)
