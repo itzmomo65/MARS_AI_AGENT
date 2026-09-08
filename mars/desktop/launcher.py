@@ -79,7 +79,7 @@ def main(argv: list[str] | None = None) -> int:
             print("MARS packaged TTS diagnostic passed")
             return 0
         hands_free = None
-        if args.hands_free:
+        if args.hands_free or application.settings.hands_free_enabled:
             settings = replace(application.settings, hands_free_enabled=True, voice_enabled=True)
             application.settings = settings
             try:
