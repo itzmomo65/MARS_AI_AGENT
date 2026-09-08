@@ -6,6 +6,7 @@ __pycache__/
 .coverage
 .env
 data/
+models/
 desktop/frontend/node_modules/
 desktop/frontend/dist/
 build/
