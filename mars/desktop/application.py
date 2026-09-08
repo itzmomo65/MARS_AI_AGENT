@@ -84,6 +84,8 @@ class MarsApplication:
             "hands_free": self.settings.hands_free_enabled,
             "hands_free_state": str(hands_free_state or ("disabled" if not self.settings.hands_free_enabled else "starting")),
             "owner_voice": "enrolled" if verifier.is_enrolled() else "not_enrolled",
+            "owner_profile_path": str(verifier.profile_path),
+            "owner_profile_exists": verifier.profile_path.is_file(),
             "speaker_verification": "verified" if owner_verified else "ready",
             "hands_free_error": hands_free_error,
             "runtime_error_stage": error_stage,
