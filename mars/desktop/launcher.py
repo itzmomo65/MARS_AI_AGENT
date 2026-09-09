@@ -7,6 +7,8 @@ from dataclasses import replace
 import json
 from urllib.request import urlopen
 import webbrowser
+import os
+import sys
 
 from mars.desktop.application import create_application
 from mars.desktop.server import create_server
@@ -30,6 +32,12 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--tts-diagnostic", action="store_true", help="Write safe packaged Windows TTS diagnostics, then exit")
     args = parser.parse_args(argv)
+    background_mutex = None
+    if args.background:
+        background_mutex = _acquire_background_mutex()
+        if background_mutex is None:
+            print("MARS background listener is already running", flush=True)
+            return 0
     application = create_application()
     server = create_server(application, port=0)
     thread = Thread(target=server.serve_forever, name="mars-loopback-api", daemon=True)
@@ -117,7 +125,32 @@ def main(argv: list[str] | None = None) -> int:
     finally:
         if 'hands_free' in locals() and hands_free is not None: hands_free.stop()
         server.shutdown(); server.server_close()
+        _release_background_mutex(background_mutex)
     return 0
+
+
+def _acquire_background_mutex():
+    """Allow only one login/background listener to own the microphone."""
+    lock_path = application_data_dir().parent / "background-listener.lock"
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        handle = lock_path.open("x", encoding="ascii")
+        handle.write(str(os.getpid()))
+        handle.flush()
+        return (lock_path, handle)
+    except FileExistsError:
+        return None
+
+
+def _release_background_mutex(lock) -> None:
+    if not lock:
+        return
+    path, handle = lock
+    handle.close()
+    try:
+        path.unlink()
+    except OSError:
+        pass
 
 
 def _write_tts_diagnostic(report: dict) -> None:
