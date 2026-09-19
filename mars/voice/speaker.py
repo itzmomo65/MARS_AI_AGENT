@@ -145,7 +145,24 @@ class EcapaSpeakerVerifier:
                 strategy = import_module("speechbrain.utils.fetching").LocalStrategy.COPY
                 self._model = classifier.from_hparams(source="speechbrain/spkrec-ecapa-voxceleb", savedir=str(self.model_dir), run_opts={"device": "cpu"}, local_strategy=strategy)
             except Exception as error:
-                raise RuntimeError("ECAPA speaker model is unavailable locally") from error
+                # Keep the failure actionable in the packaged UI/logs.  The
+                # outer verifier boundary intentionally fails closed, but
+                # hiding the loader exception makes a valid enrolled profile
+                # look like it disappeared.  Truncate and sanitize the detail
+                # so no credentials or raw audio can be exposed.
+                detail = f"{type(error).__name__}: {str(error).replace(chr(10), ' ')[:240]}"
+                try:
+                    diagnostic = application_data_dir().parent / "ecapa-diagnostic.json"
+                    diagnostic.write_text(json.dumps({
+                        "error_type": type(error).__name__,
+                        "error": str(error).replace(chr(10), " ")[:240],
+                        "model_dir": str(self.model_dir),
+                        "model_files": sorted(item.name for item in self.model_dir.iterdir()) if self.model_dir.is_dir() else [],
+                        "frozen": bool(getattr(__import__("sys"), "frozen", False)),
+                    }, sort_keys=True) + "\n", encoding="utf-8")
+                except Exception:
+                    pass
+                raise RuntimeError(f"ECAPA speaker model is unavailable locally ({detail})") from error
         return self._model
 
     def _embedding(self, audio: AudioChunk) -> list[float]:
@@ -207,5 +224,6 @@ def create_speaker_verifier(profile_path: str | Path | None, *, threshold: float
             verifier._get_model()
             return verifier
         except Exception as error:
-            raise RuntimeError("Configured ECAPA owner-voice model is unavailable") from error
+            detail = f"{type(error).__name__}: {str(error).replace(chr(10), ' ')[:240]}"
+            raise RuntimeError(f"Configured ECAPA owner-voice model is unavailable ({detail})") from error
     return LocalAcousticSpeakerVerifier(profile_path, threshold=threshold)

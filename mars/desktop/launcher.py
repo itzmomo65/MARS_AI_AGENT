@@ -70,6 +70,13 @@ def main(argv: list[str] | None = None) -> int:
                 allow_model_download=application.settings.stt_allow_model_download,
             )._get_model()
             WindowsLocalTextToSpeech(application.settings.tts_voice)._get_engine()
+            verifier = create_speaker_verifier(
+                application.settings.speaker_profile_path,
+                threshold=application.settings.speaker_verification_threshold,
+                model=application.settings.speaker_model,
+            )
+            if not verifier.is_enrolled():
+                raise RuntimeError("Packaged owner voice profile is not enrolled")
             print("MARS packaged voice smoke test passed")
             return 0
         if args.speak_demo is not None:

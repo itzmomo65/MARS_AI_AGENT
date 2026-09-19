@@ -32,7 +32,7 @@ hiddenimports = [
 # scientific packages from the build environment.
 voice_runtime = (
     "sounddevice", "faster_whisper", "ctranslate2", "av", "onnxruntime",
-    "tokenizers", "pyttsx3", "comtypes", "win32com", "speechbrain", "torch", "torchaudio",
+    "tokenizers", "pyttsx3", "comtypes", "win32com", "speechbrain", "torch", "torchaudio", "scipy",
 )
 if all(find_spec(package) is not None for package in voice_runtime):
     hiddenimports += [
@@ -42,10 +42,22 @@ if all(find_spec(package) is not None for package in voice_runtime):
         "ctranslate2", "av", "onnxruntime", "tokenizers", "numpy",
         "pyttsx3", "pyttsx3.drivers.sapi5", "comtypes", "win32com.client", "pythonnet", "clr",
         "speechbrain", "speechbrain.inference.speaker", "torch", "torchaudio",
+        # SpeechBrain resolves ECAPA hyperparameters and checkpoint loaders
+        # dynamically at runtime; these focused subpackages are required in a
+        # frozen build even though they are not imported statically.
+        "speechbrain.utils.fetching", "speechbrain.utils.pretrained",
+        "speechbrain.utils.checkpoints", "speechbrain.inference.interfaces",
+        "speechbrain.lobes.models.ECAPA_TDNN",
     ]
-    for package in ("faster_whisper", "ctranslate2", "av", "onnxruntime", "tokenizers", "numpy", "pyttsx3", "comtypes", "win32com", "speechbrain", "torch", "torchaudio"):
+    for package in ("faster_whisper", "ctranslate2", "av", "onnxruntime", "tokenizers", "numpy", "pyttsx3", "comtypes", "win32com", "speechbrain", "torch", "torchaudio", "scipy"):
         datas += collect_data_files(package)
         binaries += collect_dynamic_libs(package)
+    # SpeechBrain's pretrained loader resolves utility modules from the
+    # package directory at runtime. Include only that small package tree as
+    # data; collecting all SpeechBrain submodules pulls in unrelated training
+    # integrations and makes startup unacceptably slow.
+    speechbrain_root = find_spec("speechbrain").submodule_search_locations[0]
+    datas += [(speechbrain_root, "speechbrain")]
 
 a = Analysis(
     ["../mars/desktop/launcher.py"],
@@ -58,7 +70,7 @@ a = Analysis(
         # PyAV exposes optional analysis/ML integration points. MARS only uses
         # it to decode audio for faster-whisper, so do not bundle these unused
         # heavyweight packages if they happen to be present in the build env.
-        "pandas", "scipy", "matplotlib", "IPython",
+        "pandas", "matplotlib", "IPython",
     ], noarchive=False,
 )
 pyz = PYZ(a.pure)
