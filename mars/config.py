@@ -43,7 +43,7 @@ class Settings:
     voice_enabled: bool = False
     wake_word: str = "ARISE"
     stt_provider: str = "local"
-    stt_model: str = "base"
+    stt_model: str = "large-v3-turbo"
     stt_allow_model_download: bool = False
     tts_provider: str = "local"
     tts_voice: str = "default"
@@ -144,7 +144,7 @@ class Settings:
             voice_enabled=str(configured("MARS_VOICE_ENABLED", "voice_enabled", "false")).lower() in {"1", "true", "yes"},
             wake_word=str(configured("MARS_WAKE_WORD", "wake_word", "ARISE")),
             stt_provider=str(configured("MARS_STT_PROVIDER", "stt_provider", "local")),
-            stt_model=str(configured("MARS_STT_MODEL", "stt_model", "base")),
+            stt_model=str(configured("MARS_STT_MODEL", "stt_model", "large-v3-turbo")),
             stt_allow_model_download=os.getenv("MARS_STT_ALLOW_MODEL_DOWNLOAD", "false").lower() in {"1", "true", "yes"},
             tts_provider=str(configured("MARS_TTS_PROVIDER", "tts_provider", "local")),
             tts_voice=str(configured("MARS_TTS_VOICE", "tts_voice", "default")),

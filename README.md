@@ -481,3 +481,14 @@ after `.[voice]` is installed:
 cd desktop/frontend; npm run build; cd ../..
 python -m PyInstaller --noconfirm --workpath voice-package-work --distpath voice-package-output packaging/mars-desktop.spec
 ```
+
+### Approval-gated self-upgrades
+
+MARS can prepare software changes without editing the active checkout. Use
+`python -m mars upgrade propose <description> <patch-file>` to create a
+proposal in a dedicated Git worktree. Inspect it with `upgrade show <id>` and
+apply it only after explicit owner approval with `upgrade approve <id>`.
+Approval runs bounded compilation, tests, frontend build checks, and
+`git diff --check`, then commits only the isolated upgrade branch. MARS never
+accepts arbitrary shell commands, force-resets, force-pushes, or silently
+rewrites its production checkout.

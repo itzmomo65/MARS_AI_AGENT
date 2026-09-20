@@ -59,7 +59,7 @@ _PACKAGED_DEFAULTS: dict[str, object] = {
     "hands_free_enabled": True,
     "wake_word": "ARISE",
     "stt_provider": "local",
-    "stt_model": "base",
+    "stt_model": "large-v3-turbo",
     "tts_provider": "piper",
     "tts_voice": "en_US-lessac-medium",
     # Keep the lightweight verifier as the safe default for packaged startup;
