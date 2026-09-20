@@ -9,12 +9,14 @@ from __future__ import annotations
 from io import BytesIO
 from importlib import import_module
 import os
+import sys
 from pathlib import Path
 import struct
 import wave
 from typing import Any
 
 from mars.voice.interfaces import AudioChunk
+from mars.paths import application_data_dir
 
 
 class LocalVoiceError(RuntimeError):
@@ -363,3 +365,54 @@ class WindowsLocalTextToSpeech:
             raise
         except Exception as error:
             raise LocalVoiceError(f"Local TTS playback failed: {_failure_detail(error)}") from error
+
+
+class PiperTextToSpeech:
+    """Offline neural Piper TTS with bounded, in-memory speaker playback."""
+
+    name = "piper_tts"
+
+    def __init__(self, model_path: str | Path | None = None, *, max_characters: int = 4_000, use_cuda: bool = False) -> None:
+        if max_characters <= 0:
+            raise ValueError("TTS text limit must be positive")
+        model_name = "en_US-lessac-medium.onnx"
+        default_model = application_data_dir().parent / "models" / "piper" / model_name
+        appdata_model = Path(os.getenv("LOCALAPPDATA", "")) / "MARS" / "models" / "piper" / "en_US-lessac-medium.onnx"
+        bundled_model = Path(getattr(sys, "_MEIPASS", "")) / "models" / "piper" / model_name
+        self.model_path = Path(model_path) if model_path else next(
+            (candidate for candidate in (default_model, appdata_model, bundled_model) if candidate.is_file()),
+            default_model,
+        )
+        self.max_characters = max_characters
+        self.use_cuda = use_cuda
+        self._voice = None
+
+    def _get_voice(self):
+        if self._voice is None:
+            if not self.model_path.is_file():
+                raise LocalVoiceError(f"Piper voice model is unavailable: {self.model_path}")
+            try:
+                self._voice = import_module("piper").PiperVoice.load(str(self.model_path), use_cuda=self.use_cuda)
+            except ImportError as error:
+                raise LocalVoiceError("Piper TTS requires the optional neural voice package") from error
+            except Exception as error:
+                raise LocalVoiceError(f"Piper TTS model failed to load: {_failure_detail(error)}") from error
+        return self._voice
+
+    def speak(self, text: str) -> None:
+        if not text.strip():
+            return
+        if len(text) > self.max_characters:
+            raise LocalVoiceError("TTS text exceeds the configured size limit")
+        try:
+            sounddevice = import_module("sounddevice")
+            for chunk in self._get_voice().synthesize(text):
+                sounddevice.play(chunk.audio_float_array, samplerate=chunk.sample_rate, blocking=True)
+        except LocalVoiceError:
+            raise
+        except Exception as error:
+            raise LocalVoiceError(f"Piper TTS playback failed: {_failure_detail(error)}") from error
+
+    def diagnostic(self) -> dict[str, Any]:
+        voice = self._get_voice()
+        return {"provider": self.name, "model": str(self.model_path), "sample_rate": int(voice.config.sample_rate), "cuda": self.use_cuda}

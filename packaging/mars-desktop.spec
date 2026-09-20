@@ -2,6 +2,8 @@
 # Edge/WebView backend; optional voice, browser, and vision integrations stay
 # out of the default desktop executable.
 from importlib.util import find_spec
+import os
+from pathlib import Path
 
 from PyInstaller.utils.hooks import collect_data_files, collect_dynamic_libs
 
@@ -11,7 +13,12 @@ from PyInstaller.utils.hooks import collect_data_files, collect_dynamic_libs
 datas = collect_data_files("webview", subdir="lib")
 datas += collect_data_files("webview", subdir="js")
 datas += collect_data_files("pythonnet")
-datas += [("../desktop/frontend/dist", "desktop/frontend/dist")]
+piper_model = Path(os.getenv("LOCALAPPDATA", "")) / "MARS" / "models" / "piper" / "en_US-lessac-medium.onnx"
+piper_model_json = piper_model.with_suffix(".onnx.json")
+if piper_model.is_file():
+    datas.append((str(piper_model), "models/piper"))
+    if piper_model_json.is_file():
+        datas.append((str(piper_model_json), "models/piper"))
 binaries = collect_dynamic_libs("webview")
 binaries += collect_dynamic_libs("pythonnet")
 binaries += collect_dynamic_libs("clr_loader")
@@ -32,7 +39,7 @@ hiddenimports = [
 # scientific packages from the build environment.
 voice_runtime = (
     "sounddevice", "faster_whisper", "ctranslate2", "av", "onnxruntime",
-    "tokenizers", "pyttsx3", "comtypes", "win32com", "speechbrain", "torch", "torchaudio", "scipy",
+    "tokenizers", "pyttsx3", "comtypes", "win32com", "speechbrain", "torch", "torchaudio", "scipy", "piper",
 )
 if all(find_spec(package) is not None for package in voice_runtime):
     hiddenimports += [
@@ -47,9 +54,9 @@ if all(find_spec(package) is not None for package in voice_runtime):
         # frozen build even though they are not imported statically.
         "speechbrain.utils.fetching", "speechbrain.utils.pretrained",
         "speechbrain.utils.checkpoints", "speechbrain.inference.interfaces",
-        "speechbrain.lobes.models.ECAPA_TDNN",
+        "speechbrain.lobes.models.ECAPA_TDNN", "piper", "piper.voice",
     ]
-    for package in ("faster_whisper", "ctranslate2", "av", "onnxruntime", "tokenizers", "numpy", "pyttsx3", "comtypes", "win32com", "speechbrain", "torch", "torchaudio", "scipy"):
+    for package in ("faster_whisper", "ctranslate2", "av", "onnxruntime", "tokenizers", "numpy", "pyttsx3", "comtypes", "win32com", "speechbrain", "torch", "torchaudio", "scipy", "piper"):
         datas += collect_data_files(package)
         binaries += collect_dynamic_libs(package)
     # SpeechBrain's pretrained loader resolves utility modules from the

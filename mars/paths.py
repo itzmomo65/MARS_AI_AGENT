@@ -58,6 +58,10 @@ _PACKAGED_DEFAULTS: dict[str, object] = {
     "voice_enabled": True,
     "hands_free_enabled": True,
     "wake_word": "ARISE",
+    "stt_provider": "local",
+    "stt_model": "base",
+    "tts_provider": "piper",
+    "tts_voice": "en_US-lessac-medium",
     # Keep the lightweight verifier as the safe default for packaged startup;
     # ECAPA is opt-in after local model validation and owner re-enrollment.
     "speaker_model": "legacy",
