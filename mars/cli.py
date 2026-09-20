@@ -4,6 +4,7 @@ import argparse
 import json
 import shlex
 import sys
+from pathlib import Path
 from urllib.error import URLError
 from urllib.request import urlopen
 from dataclasses import asdict
@@ -34,6 +35,7 @@ from mars.voice.startup import disable_startup, enable_startup, startup_launcher
 from mars.vision import MockVisionProvider, VisionLimits, VisionPermission, VisionService
 from mars.windows import WindowsAgent
 from mars.windows.agent import WindowsLimits
+from mars.upgrades import UpgradeError, UpgradeManager
 
 
 def confirm_tool_call(call: object, details: dict[str, object]) -> bool:
@@ -84,6 +86,34 @@ def run_tool_command(agent: MARSAgent, parts: list[str]) -> int:
     result = agent.execute_tool(name, arguments)
     print(json.dumps(result.as_dict(), indent=2, default=str))
     return 0 if result.success else 2
+
+
+def run_upgrade_command(parts: list[str]) -> int:
+    """Manage approval-gated code proposals in an isolated worktree."""
+    manager = UpgradeManager()
+    if len(parts) == 1 or parts[1] == "list":
+        print(json.dumps([asdict(item) for item in manager.list()], indent=2))
+        return 0
+    operation = parts[1]
+    try:
+        if operation == "propose" and len(parts) >= 4:
+            description = parts[2]
+            patch_path = Path(parts[3]).resolve()
+            proposal = manager.propose(description, patch_path.read_text(encoding="utf-8"))
+            print(json.dumps(asdict(proposal), indent=2))
+            return 0
+        if operation == "show" and len(parts) == 3:
+            print(manager.inspect(parts[2]))
+            return 0
+        if operation == "approve" and len(parts) == 3:
+            proposal = manager.apply(parts[2])
+            print(json.dumps(asdict(proposal), indent=2))
+            return 0
+    except (OSError, UpgradeError) as error:
+        print(f"Error: {error}")
+        return 2
+    print("Usage: upgrade list | propose <description> <patch-file> | show <id> | approve <id>")
+    return 2
 
 
 def run_task_command(agent: MARSAgent, parts: list[str], settings: Settings) -> int:
@@ -520,6 +550,8 @@ def main() -> int:
         return 0
     if args.command and args.command[0] == "startup":
         return run_startup_command(args.command)
+    if args.command and args.command[0] == "upgrade":
+        return run_upgrade_command(args.command)
     if args.command and args.command[0] == "voice" and len(args.command) <= 1:
         print(voice_status(settings.voice_enabled, settings.wake_word, settings.stt_provider, settings.tts_provider))
         return 0
