@@ -139,16 +139,11 @@ class MarsApplication:
         if speak and self.settings.voice_enabled:
             tts_started = perf_counter()
             tts = self._pipeline().tts
-            if isinstance(tts, WindowsLocalTextToSpeech):
-                # The desktop API is served by ThreadingHTTPServer. Native
-                # SAPI can block when its COM engine is created directly on a
-                # request thread, so serialize real speech on a dedicated
-                # worker while returning the UI response immediately.
-                Thread(target=self._speak_desktop_response, args=(tts, result["message"], tts_started), daemon=True, name="mars-tts").start()
-                self.last_timing["tts_dispatch_seconds"] = round(perf_counter() - tts_started, 3)
-            else:
-                tts.speak(result["message"])
-                self.last_timing["tts_seconds"] = round(perf_counter() - tts_started, 3)
+            # All local TTS backends run on one serialized worker. This keeps
+            # Piper and SAPI from blocking the HTTP/UI request and prevents
+            # overlapping utterances when messages arrive quickly.
+            Thread(target=self._speak_desktop_response, args=(tts, result["message"], tts_started), daemon=True, name="mars-tts").start()
+            self.last_timing["tts_dispatch_seconds"] = round(perf_counter() - tts_started, 3)
         return result
 
     def _speak_desktop_response(self, tts: Any, message: str, started: float) -> None:
