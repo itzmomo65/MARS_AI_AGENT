@@ -191,6 +191,11 @@ class FasterWhisperSpeechToText:
                 return False
             if sys.platform == "win32":
                 ctypes.WinDLL("nvcuda.dll")
+                # CTranslate2's CUDA backend also needs the matching cuBLAS
+                # and cuDNN runtime. A driver alone is insufficient, and a
+                # frozen app must fall back to CPU when these DLLs are absent.
+                ctypes.WinDLL("cublas64_12.dll")
+                ctypes.WinDLL("cudnn64_9.dll")
             else:
                 ctypes.CDLL("libcuda.so.1")
             return True
