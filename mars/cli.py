@@ -109,10 +109,14 @@ def run_upgrade_command(parts: list[str]) -> int:
             proposal = manager.apply(parts[2])
             print(json.dumps(asdict(proposal), indent=2))
             return 0
+        if operation in {"cleanup", "rollback"} and len(parts) == 3:
+            proposal = manager.cleanup(parts[2])
+            print(json.dumps(asdict(proposal), indent=2))
+            return 0
     except (OSError, UpgradeError) as error:
         print(f"Error: {error}")
         return 2
-    print("Usage: upgrade list | propose <description> <patch-file> | show <id> | approve <id>")
+    print("Usage: upgrade list | propose <description> <patch-file> | show <id> | approve <id> | cleanup <id>")
     return 2
 
 
