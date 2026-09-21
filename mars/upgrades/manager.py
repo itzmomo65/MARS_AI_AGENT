@@ -25,6 +25,7 @@ _SAFE_COMMANDS = {
 }
 _MAX_PATCH_BYTES = 1_000_000
 _MAX_PATCH_FILES = 100
+_MAX_PATH_LENGTH = 240
 
 
 @dataclass(frozen=True)
@@ -34,6 +35,7 @@ class UpgradeProposal:
     patch_path: str
     workspace: str
     branch: str
+    patch_paths: tuple[str, ...] = ()
     status: str = "proposed"
     report_path: str | None = None
 
@@ -81,12 +83,9 @@ class UpgradeManager:
         diff_files = [line for line in patch_text.splitlines() if line.startswith("diff --git ")]
         if not diff_files or len(diff_files) > _MAX_PATCH_FILES:
             raise UpgradeError("Upgrade patch must contain between 1 and 100 files")
-        for line in patch_text.splitlines():
-            if line.startswith(("diff --git a/", "--- a/", "+++ b/")):
-                name = line.split(" ", 2)[-1].strip()
-                name = name[2:] if name[:2] in {"a/", "b/"} else name
-                if Path(name).is_absolute() or ".." in Path(name).parts:
-                    raise UpgradeError("Patch paths must remain inside the repository")
+        patch_paths = self._patch_paths(patch_text)
+        if len(patch_paths) > _MAX_PATCH_FILES:
+            raise UpgradeError("Upgrade patch touches too many paths")
         proposal_id = uuid.uuid4().hex[:12]
         path = self.root / proposal_id
         workspace = path / "worktree"
@@ -98,9 +97,36 @@ class UpgradeManager:
             path.rmdir()
             raise
         (path / "proposal.patch").write_text(patch_text, encoding="utf-8", newline="\n")
-        proposal = UpgradeProposal(proposal_id, description, str(path / "proposal.patch"), str(workspace), branch)
+        proposal = UpgradeProposal(
+            proposal_id, description, str(path / "proposal.patch"), str(workspace), branch, tuple(patch_paths)
+        )
         (path / "proposal.json").write_text(json.dumps(asdict(proposal), indent=2) + "\n", encoding="utf-8")
         return proposal
+
+    @classmethod
+    def _patch_paths(cls, patch_text: str) -> list[str]:
+        paths: set[str] = set()
+        for line in patch_text.splitlines():
+            values: list[str] = []
+            if line.startswith("diff --git "):
+                fields = line.split()
+                if len(fields) < 4 or not fields[2].startswith("a/") or not fields[3].startswith("b/"):
+                    raise UpgradeError("Malformed git diff path header")
+                values = [fields[2][2:], fields[3][2:]]
+            elif line.startswith("--- ") or line.startswith("+++ "):
+                raw = line[4:].split("\t", 1)[0].strip()
+                if raw != "/dev/null":
+                    values = [raw[2:] if raw[:2] in {"a/", "b/"} else raw]
+            elif line.startswith("rename from ") or line.startswith("rename to "):
+                values = [line.split(" ", 2)[-1].strip()]
+            for value in values:
+                path = Path(value)
+                if not value or len(value) > _MAX_PATH_LENGTH or "\x00" in value:
+                    raise UpgradeError("Invalid patch path")
+                if path.is_absolute() or path.drive or ".." in path.parts or value.startswith(("\\\\", "//")):
+                    raise UpgradeError("Patch paths must remain inside the repository")
+                paths.add(path.as_posix())
+        return sorted(paths)
 
     def _git(self, args: list[str], cwd: Path | None = None) -> str:
         result = subprocess.run(["git", *args], cwd=cwd or self.repository, text=True, capture_output=True)
@@ -132,14 +158,32 @@ class UpgradeManager:
             failed = UpgradeProposal(**{**asdict(proposal), "status": "failed", "report_path": str(report)})
             (self._proposal_path(proposal_id) / "proposal.json").write_text(json.dumps(asdict(failed), indent=2) + "\n", encoding="utf-8")
             raise UpgradeError(f"Validation failed; inspect {report}")
-        changed = self._git(["diff", "--name-only"], cwd=workspace).splitlines()
-        if any(not name or Path(name).is_absolute() or ".." in Path(name).parts for name in changed):
-            raise UpgradeError("Validated patch produced an unsafe path")
+        status = self._git(["status", "--porcelain", "--untracked-files=all"], cwd=workspace)
+        changed = []
+        for line in status.splitlines():
+            if len(line) < 4:
+                continue
+            name = line[3:]
+            if " -> " in name:
+                name = name.split(" -> ", 1)[-1]
+            changed.append(name)
+        if set(changed) - set(proposal.patch_paths):
+            self._set_status(proposal, "failed", report)
+            raise UpgradeError("Validated patch produced a file outside the proposed patch")
         if changed:
-            self._git(["add", "--", *changed], cwd=workspace)
+            self._git(["add", "--", *proposal.patch_paths], cwd=workspace)
+        staged = self._git(["diff", "--cached", "--name-only"], cwd=workspace).splitlines()
+        if set(staged) - set(proposal.patch_paths):
+            self._set_status(proposal, "failed", report)
+            raise UpgradeError("Staged file outside the proposed patch")
         self._git(["commit", "-m", f"MARS upgrade: {proposal.description}"], cwd=workspace)
-        updated = UpgradeProposal(**{**asdict(proposal), "status": "validated", "report_path": str(report)})
-        (self._proposal_path(proposal_id) / "proposal.json").write_text(json.dumps(asdict(updated), indent=2) + "\n", encoding="utf-8")
+        return self._set_status(proposal, "validated", report)
+
+    def _set_status(self, proposal: UpgradeProposal, status: str, report: Path | None = None) -> UpgradeProposal:
+        updated = UpgradeProposal(**{**asdict(proposal), "status": status, "report_path": str(report) if report else proposal.report_path})
+        (self._proposal_path(proposal.proposal_id) / "proposal.json").write_text(
+            json.dumps(asdict(updated), indent=2) + "\n", encoding="utf-8"
+        )
         return updated
 
     @staticmethod
