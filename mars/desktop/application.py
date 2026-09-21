@@ -28,6 +28,7 @@ from mars.tools.builtin import create_default_registry
 from mars.vision import MockVisionProvider, VisionLimits, VisionPermission, VisionService
 from mars.voice import create_speaker_verifier, create_voice_pipeline
 from mars.voice.local import WindowsLocalTextToSpeech
+from mars.models import Message, Role
 from mars.windows import WindowsAgent
 from mars.windows.agent import WindowsLimits
 from mars.paths import runtime_configuration_path
@@ -145,6 +146,21 @@ class MarsApplication:
             Thread(target=self._speak_desktop_response, args=(tts, result["message"], tts_started), daemon=True, name="mars-tts").start()
             self.last_timing["tts_dispatch_seconds"] = round(perf_counter() - tts_started, 3)
         return result
+
+    def chat_stream(self, message: str):
+        """Yield local no-tool LLM chunks and persist the final assistant turn."""
+        if not isinstance(message, str) or not message.strip() or len(message) > 8_000:
+            raise ValueError("Chat message must be between 1 and 8000 characters")
+        provider = self.agent.provider
+        stream = getattr(provider, "generate_stream", None)
+        if not callable(stream):
+            raise RuntimeError("Streaming is unavailable for the active provider")
+        request = self.agent.conversation.request(message, available_tools=())
+        chunks = []
+        for chunk in stream(request):
+            chunks.append(chunk)
+            yield chunk
+        self.agent.conversation.add_response(Message(Role.ASSISTANT, "".join(chunks)))
 
     def _speak_desktop_response(self, tts: Any, message: str, started: float) -> None:
         try:

@@ -71,6 +71,13 @@ class _Handler(BaseHTTPRequestHandler):
         try:
             body = self._body()
             if self.path == "/api/chat": result = self.application.chat(body.get("message", ""))
+            elif self.path == "/api/chat/stream":
+                self.send_response(200); self.send_header("Content-Type", "text/event-stream; charset=utf-8"); self.send_header("Cache-Control", "no-cache"); self.send_header("Connection", "close"); self.end_headers()
+                for chunk in self.application.chat_stream(body.get("message", "")):
+                    payload = json.dumps({"text": chunk}, ensure_ascii=False).encode("utf-8")
+                    self.wfile.write(b"data: " + payload + b"\n\n"); self.wfile.flush()
+                self.wfile.write(b"data: [DONE]\n\n"); self.wfile.flush()
+                return
             elif self.path == "/api/tasks": result = self.application.create_task(body.get("request", ""))
             elif self.path.endswith("/cancel") and self.path.startswith("/api/tasks/"):
                 result = self.application.cancel_task(self.path.split("/")[3])
