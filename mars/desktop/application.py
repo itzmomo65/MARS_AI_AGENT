@@ -68,7 +68,14 @@ class MarsApplication:
         return [] if not self.service else self.service.notifications.list()
 
     def voice_status(self) -> dict[str, Any]:
-        verifier = self._get_speaker_verifier()
+        # Status must remain responsive. Loading the ECAPA model here blocks
+        # the loopback API for tens of seconds in a frozen build. The actual
+        # verifier is still created by the hands-free service before accepting
+        # a command; status can safely use the persisted profile marker until
+        # that verifier has been initialized.
+        verifier = self._speaker_verifier
+        profile_path = self.settings.speaker_profile_path
+        profile_exists = bool(profile_path and profile_path.is_file())
         hands_free_state = getattr(self.hands_free_service, "state", None)
         owner_verified = bool(getattr(self.hands_free_service, "owner_verified", False))
         hands_free_error = getattr(self.hands_free_service, "last_error", None) or self.hands_free_error
@@ -85,9 +92,9 @@ class MarsApplication:
             "wake_word_active": str(hands_free_state) in {"listening", "ready"},
             "hands_free": self.settings.hands_free_enabled,
             "hands_free_state": str(hands_free_state or ("disabled" if not self.settings.hands_free_enabled else "starting")),
-            "owner_voice": "enrolled" if verifier is not None and verifier.is_enrolled() else "not_enrolled",
-            "owner_profile_path": str(getattr(verifier, "profile_path", self.settings.speaker_profile_path)),
-            "owner_profile_exists": bool(self.settings.speaker_profile_path and self.settings.speaker_profile_path.is_file()),
+            "owner_voice": "enrolled" if (verifier is not None and verifier.is_enrolled()) or profile_exists else "not_enrolled",
+            "owner_profile_path": str(getattr(verifier, "profile_path", profile_path)),
+            "owner_profile_exists": profile_exists,
             "speaker_verification": "verified" if owner_verified else "ready",
             "hands_free_error": hands_free_error or self._speaker_verifier_error,
             "runtime_error_stage": error_stage,

@@ -8,6 +8,7 @@ import sys
 from typing import Any
 
 from mars.desktop.application import MarsApplication, create_application
+from mars.paths import application_data_dir
 
 
 class _Handler(BaseHTTPRequestHandler):
@@ -49,6 +50,12 @@ class _Handler(BaseHTTPRequestHandler):
             elif self.path.startswith("/assets/"): self._static(self.path.lstrip("/"))
             else: self._send(404, {"error": "Not found"})
         except Exception as error:
+            try:
+                diagnostic = application_data_dir().parent / "desktop-api-error.log"
+                diagnostic.parent.mkdir(parents=True, exist_ok=True)
+                diagnostic.write_text(f"{self.path}: {type(error).__name__}: {str(error)[:500]}\n", encoding="utf-8")
+            except OSError:
+                pass
             self._send(400, {"error": str(error)})
 
     def _static(self, relative: str) -> None:

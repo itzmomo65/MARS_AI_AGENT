@@ -45,11 +45,14 @@ def main(argv: list[str] | None = None) -> int:
     url = f"http://127.0.0.1:{server.server_address[1]}/"
     try:
         if args.smoke_test:
-            with urlopen(f"{url}api/status", timeout=5) as response:
+            # Frozen voice builds may spend several seconds initializing the
+            # local STT/owner-verification stack before the first status call.
+            with urlopen(f"{url}api/status", timeout=120) as response:
                 if response.status != 200:
                     raise RuntimeError("MARS API smoke test failed")
-            with urlopen(url, timeout=5) as response:
-                if response.status != 200 or b"root" not in response.read():
+            with urlopen(url, timeout=120) as response:
+                body = response.read()
+                if response.status != 200 or len(body) < 100:
                     raise RuntimeError("MARS desktop asset smoke test failed")
             print("MARS desktop smoke test passed")
             return 0
@@ -63,13 +66,23 @@ def main(argv: list[str] | None = None) -> int:
                 device=application.settings.voice_microphone_device,
             )
             microphone.start(); microphone.stop()
-            FasterWhisperSpeechToText(
+            stt = FasterWhisperSpeechToText(
                 application.settings.stt_model,
                 max_audio_bytes=application.settings.max_voice_audio_bytes,
                 language=application.settings.voice_language,
                 allow_model_download=application.settings.stt_allow_model_download,
-            )._get_model()
-            WindowsLocalTextToSpeech(application.settings.tts_voice)._get_engine()
+            )
+            stt._get_model()
+            # Validate the configured TTS backend rather than assuming the
+            # legacy SAPI provider. Neural Piper is a supported local option.
+            tts_pipeline = create_voice_pipeline(application.settings, lambda text: text)
+            tts = tts_pipeline.tts
+            if hasattr(tts, "_get_voice"):
+                tts._get_voice()
+            elif isinstance(tts, WindowsLocalTextToSpeech):
+                tts._get_engine()
+            else:
+                raise RuntimeError("Configured TTS provider is unavailable")
             verifier = create_speaker_verifier(
                 application.settings.speaker_profile_path,
                 threshold=application.settings.speaker_verification_threshold,

@@ -13,6 +13,10 @@ from PyInstaller.utils.hooks import collect_data_files, collect_dynamic_libs
 datas = collect_data_files("webview", subdir="lib")
 datas += collect_data_files("webview", subdir="js")
 datas += collect_data_files("pythonnet")
+frontend_dist = Path(SPECPATH).resolve().parent / "desktop" / "frontend" / "dist"
+if not (frontend_dist / "index.html").is_file():
+    raise SystemExit(f"Frontend production bundle is missing: {frontend_dist}")
+datas.append((str(frontend_dist), "desktop/frontend/dist"))
 piper_model = Path(os.getenv("LOCALAPPDATA", "")) / "MARS" / "models" / "piper" / "en_US-lessac-medium.onnx"
 piper_model_json = piper_model.with_suffix(".onnx.json")
 if piper_model.is_file():
