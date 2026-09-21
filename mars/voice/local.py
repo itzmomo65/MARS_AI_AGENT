@@ -13,6 +13,7 @@ import sys
 from pathlib import Path
 import struct
 import wave
+import ctypes
 from typing import Any
 
 from mars.voice.interfaces import AudioChunk
@@ -157,25 +158,92 @@ class FasterWhisperSpeechToText:
 
     name = "local_whisper"
 
-    def __init__(self, model: str, *, max_audio_bytes: int = 10_000_000, language: str | None = None, allow_model_download: bool = False) -> None:
+    def __init__(self, model: str, *, max_audio_bytes: int = 10_000_000, language: str | None = None, allow_model_download: bool = False, device: str = "auto", compute_type: str = "auto") -> None:
         if not model.strip():
             raise ValueError("STT model cannot be empty")
         self.model_name = model
         self.max_audio_bytes = max_audio_bytes
         self.language = language
         self.allow_model_download = allow_model_download
+        self.device = device.strip().lower()
+        self.compute_type = compute_type.strip().lower()
+        if self.device not in {"auto", "cpu", "cuda"}:
+            raise ValueError("STT device must be auto, cpu, or cuda")
+        if self.compute_type not in {"auto", "int8", "int8_float16", "float16", "float32"}:
+            raise ValueError("Unsupported STT compute type")
         self._model = None
+        self.runtime_device: str | None = None
+        self.runtime_compute_type: str | None = None
+        self.cuda_fallback_error: str | None = None
+
+    @staticmethod
+    def _cuda_available(ctranslate2: Any) -> bool:
+        """Return true only when CTranslate2 and the NVIDIA driver are usable.
+
+        CTranslate2 can be built with CUDA support even when the machine has no
+        usable driver.  Checking both the supported compute types and the
+        driver library prevents a packaged process from repeatedly attempting a
+        CUDA load that will always fail.
+        """
+        try:
+            supported = ctranslate2.get_supported_compute_types("cuda")
+            if not supported:
+                return False
+            if sys.platform == "win32":
+                ctypes.WinDLL("nvcuda.dll")
+            else:
+                ctypes.CDLL("libcuda.so.1")
+            return True
+        except Exception:
+            return False
+
+    def _runtime_candidates(self, ctranslate2: Any) -> list[tuple[str, str]]:
+        if self.device == "cpu":
+            return [("cpu", "int8" if self.compute_type == "auto" else self.compute_type)]
+        cuda = self._cuda_available(ctranslate2)
+        if self.device == "cuda" and not cuda:
+            raise LocalVoiceError("Configured STT CUDA runtime is unavailable")
+        if cuda:
+            supported = ctranslate2.get_supported_compute_types("cuda")
+            compute = self.compute_type
+            if compute == "auto":
+                compute = "int8_float16" if "int8_float16" in supported else ("float16" if "float16" in supported else "int8")
+            if compute in supported:
+                return [("cuda", compute)]
+            if self.device == "cuda":
+                raise LocalVoiceError(f"STT CUDA compute type is unavailable: {compute}")
+        # Auto mode always has a deterministic CPU fallback.
+        return [("cpu", "int8" if self.compute_type == "auto" else self.compute_type)]
 
     def _get_model(self):
         if self._model is None:
             try:
                 whisper = import_module("faster_whisper")
-                self._model = whisper.WhisperModel(
-                    self.model_name, device="cpu", compute_type="int8",
-                    local_files_only=not self.allow_model_download,
-                )
+                ctranslate2 = import_module("ctranslate2")
+                errors: list[str] = []
+                for device, compute_type in self._runtime_candidates(ctranslate2):
+                    try:
+                        self._model = whisper.WhisperModel(
+                            self.model_name, device=device, compute_type=compute_type,
+                            local_files_only=not self.allow_model_download,
+                        )
+                        self.runtime_device = device
+                        self.runtime_compute_type = compute_type
+                        break
+                    except Exception as error:
+                        errors.append(f"{device}/{compute_type}: {_failure_detail(error)}")
+                        if device == "cuda" and self.device == "auto":
+                            self.cuda_fallback_error = _failure_detail(error)
+                            # A driver can disappear between detection and model
+                            # construction; continue with the safe CPU path.
+                            continue
+                        raise
+                if self._model is None:
+                    raise LocalVoiceError("; ".join(errors) or "STT model could not be loaded")
             except ImportError as error:
                 raise LocalVoiceError("Local STT requires the optional 'voice' extra") from error
+            except LocalVoiceError:
+                raise
             except Exception as error:
                 raise LocalVoiceError(f"Local STT model is unavailable: {_failure_detail(error)}") from error
         return self._model

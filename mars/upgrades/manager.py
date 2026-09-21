@@ -23,6 +23,8 @@ _SAFE_COMMANDS = {
     "compile": ["python", "-m", "compileall", "-q", "mars"],
     "tests": ["python", "-m", "pytest", "-q"],
 }
+_MAX_PATCH_BYTES = 1_000_000
+_MAX_PATCH_FILES = 100
 
 
 @dataclass(frozen=True)
@@ -74,6 +76,11 @@ class UpgradeManager:
             raise UpgradeError("A short upgrade description is required")
         if not patch_text.startswith("diff --git "):
             raise UpgradeError("Only a unified git diff may be proposed")
+        if len(patch_text.encode("utf-8")) > _MAX_PATCH_BYTES:
+            raise UpgradeError("Upgrade patch is too large")
+        diff_files = [line for line in patch_text.splitlines() if line.startswith("diff --git ")]
+        if not diff_files or len(diff_files) > _MAX_PATCH_FILES:
+            raise UpgradeError("Upgrade patch must contain between 1 and 100 files")
         for line in patch_text.splitlines():
             if line.startswith(("diff --git a/", "--- a/", "+++ b/")):
                 name = line.split(" ", 2)[-1].strip()
@@ -122,8 +129,14 @@ class UpgradeManager:
         report = self._proposal_path(proposal_id) / "validation.json"
         report.write_text(json.dumps(checks, indent=2) + "\n", encoding="utf-8")
         if any(item["returncode"] for item in checks.values()):
+            failed = UpgradeProposal(**{**asdict(proposal), "status": "failed", "report_path": str(report)})
+            (self._proposal_path(proposal_id) / "proposal.json").write_text(json.dumps(asdict(failed), indent=2) + "\n", encoding="utf-8")
             raise UpgradeError(f"Validation failed; inspect {report}")
-        self._git(["add", "--", "."], cwd=workspace)
+        changed = self._git(["diff", "--name-only"], cwd=workspace).splitlines()
+        if any(not name or Path(name).is_absolute() or ".." in Path(name).parts for name in changed):
+            raise UpgradeError("Validated patch produced an unsafe path")
+        if changed:
+            self._git(["add", "--", *changed], cwd=workspace)
         self._git(["commit", "-m", f"MARS upgrade: {proposal.description}"], cwd=workspace)
         updated = UpgradeProposal(**{**asdict(proposal), "status": "validated", "report_path": str(report)})
         (self._proposal_path(proposal_id) / "proposal.json").write_text(json.dumps(asdict(updated), indent=2) + "\n", encoding="utf-8")
@@ -131,7 +144,10 @@ class UpgradeManager:
 
     @staticmethod
     def _run(command: list[str], cwd: Path) -> dict[str, object]:
-        result = subprocess.run(command, cwd=cwd, text=True, capture_output=True, timeout=900)
+        try:
+            result = subprocess.run(command, cwd=cwd, text=True, capture_output=True, timeout=900)
+        except subprocess.TimeoutExpired as error:
+            return {"command": command, "returncode": 124, "stdout": str(error.stdout or "")[-4000:], "stderr": "validation timed out"}
         return {"command": command, "returncode": result.returncode, "stdout": result.stdout[-4000:], "stderr": result.stderr[-4000:]}
 
     def list(self) -> list[UpgradeProposal]:
