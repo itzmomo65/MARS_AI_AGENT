@@ -3,6 +3,7 @@
 from http.client import HTTPException
 import json
 import logging
+from collections.abc import Iterator
 from time import perf_counter
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlparse
@@ -119,6 +120,42 @@ class OpenAICompatibleLLMProvider(LLMProvider):
         elapsed = perf_counter() - started
         logger.info("LLM request completed: provider=%s model=%s latency=%.3fs", self.name, self.model, elapsed)
         return self._response(raw_response)
+
+    def generate_stream(self, request: ChatRequest) -> Iterator[str]:
+        """Yield local Ollama text chunks for safe, no-tool experiments.
+
+        This is intentionally opt-in by callers. Tool requests continue to use
+        ``generate`` so confirmations and permission boundaries are unchanged.
+        """
+        if request.available_tools or not self.native_ollama or not self.base_url.startswith(("http://localhost", "http://127.0.0.1")):
+            raise LLMConfigurationError("Streaming is limited to no-tool local Ollama requests")
+        parsed = urlparse(self.base_url)
+        endpoint = f"{parsed.scheme}://{parsed.netloc}/api/chat"
+        body = json.dumps({
+            "model": self.model,
+            "messages": self._messages(request),
+            "stream": True,
+            "think": False,
+            "keep_alive": "10m",
+            "options": {"temperature": self.temperature, "num_predict": 256},
+        }).encode("utf-8")
+        headers = {"Content-Type": "application/json"}
+        if self.api_key:
+            headers["Authorization"] = f"Bearer {self.api_key}"
+        try:
+            response = urlopen(Request(endpoint, data=body, headers=headers, method="POST"), timeout=self.timeout)
+            with response:
+                for line in response:
+                    if not line.strip():
+                        continue
+                    item = json.loads(line.decode("utf-8"))
+                    chunk = item.get("message", {}).get("content", "")
+                    if isinstance(chunk, str) and chunk:
+                        yield chunk
+                    if item.get("done"):
+                        break
+        except (HTTPError, URLError, HTTPException, OSError, TimeoutError, json.JSONDecodeError) as error:
+            raise LLMConnectionError("Streaming local LLM request failed") from error
 
     def _endpoint(self) -> str:
         if self.base_url.endswith("/chat/completions"):
