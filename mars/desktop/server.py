@@ -73,9 +73,15 @@ class _Handler(BaseHTTPRequestHandler):
             if self.path == "/api/chat": result = self.application.chat(body.get("message", ""))
             elif self.path == "/api/chat/stream":
                 self.send_response(200); self.send_header("Content-Type", "text/event-stream; charset=utf-8"); self.send_header("Cache-Control", "no-cache"); self.send_header("Connection", "close"); self.end_headers()
+                sentence = ""
                 for chunk in self.application.chat_stream(body.get("message", "")):
                     payload = json.dumps({"text": chunk}, ensure_ascii=False).encode("utf-8")
                     self.wfile.write(b"data: " + payload + b"\n\n"); self.wfile.flush()
+                    sentence += chunk
+                    while any(mark in sentence for mark in ".!?\n"):
+                        cut = min((sentence.find(mark) for mark in ".!?\n" if sentence.find(mark) >= 0), default=-1) + 1
+                        self.application.speak_stream_sentence(sentence[:cut]); sentence = sentence[cut:]
+                if sentence.strip(): self.application.speak_stream_sentence(sentence)
                 self.wfile.write(b"data: [DONE]\n\n"); self.wfile.flush()
                 return
             elif self.path == "/api/tasks": result = self.application.create_task(body.get("request", ""))

@@ -162,6 +162,12 @@ class MarsApplication:
             yield chunk
         self.agent.conversation.add_response(Message(Role.ASSISTANT, "".join(chunks)))
 
+    def speak_stream_sentence(self, sentence: str) -> None:
+        """Queue one completed streamed sentence on the normal TTS worker."""
+        if self.settings.voice_enabled and sentence.strip():
+            tts = self._pipeline().tts
+            Thread(target=self._speak_desktop_response, args=(tts, sentence.strip(), perf_counter()), daemon=True, name="mars-tts-stream").start()
+
     def _speak_desktop_response(self, tts: Any, message: str, started: float) -> None:
         try:
             with self._tts_lock:
