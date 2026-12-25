@@ -1,12 +1,15 @@
 """Dependency-free, loopback-only JSON API for the optional desktop UI."""
 
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from threading import Thread
 import json
 from pathlib import Path
 import sys
 from typing import Any
+from urllib.parse import urlparse
 
 from mars.desktop.application import MarsApplication, create_application
+from mars.paths import application_data_dir
 
 
 class _Handler(BaseHTTPRequestHandler):
@@ -34,12 +37,22 @@ class _Handler(BaseHTTPRequestHandler):
             raise ValueError("JSON body must be an object")
         return value
 
+    def _trusted(self) -> bool:
+        """Refuse other websites in the browser that try to command MARS."""
+        host = self.headers.get("Host", "")
+        origin = self.headers.get("Origin")
+        local = urlparse(f"//{host}").hostname in {"127.0.0.1", "localhost", "::1"}
+        return local and (origin is None or origin == f"http://{host}")
+
     def do_GET(self) -> None:
+        if not self._trusted():
+            self._send(403, {"error": "Forbidden"}); return
         try:
             if self.path == "/api/status": self._send(200, self.application.status())
             elif self.path == "/api/llm/status": self._send(200, self.application.providers.status())
             elif self.path == "/api/voice/status": self._send(200, self.application.voice_status())
             elif self.path == "/api/tasks": self._send(200, self.application.list_tasks())
+            elif self.path == "/api/history": self._send(200, self.application.history.items())
             elif self.path == "/api/health": self._send(200, self.application.health())
             elif self.path == "/api/workflows": self._send(200, self.application.list_workflows())
             elif self.path == "/api/schedules": self._send(200, self.application.list_schedules())
@@ -48,6 +61,12 @@ class _Handler(BaseHTTPRequestHandler):
             elif self.path.startswith("/assets/"): self._static(self.path.lstrip("/"))
             else: self._send(404, {"error": "Not found"})
         except Exception as error:
+            try:
+                diagnostic = application_data_dir().parent / "desktop-api-error.log"
+                diagnostic.parent.mkdir(parents=True, exist_ok=True)
+                diagnostic.write_text(f"{self.path}: {type(error).__name__}: {str(error)[:500]}\n", encoding="utf-8")
+            except OSError:
+                pass
             self._send(400, {"error": str(error)})
 
     def _static(self, relative: str) -> None:
@@ -60,9 +79,36 @@ class _Handler(BaseHTTPRequestHandler):
         encoded = candidate.read_bytes(); self.send_response(200); self.send_header("Content-Type", content_type); self.send_header("Content-Length", str(len(encoded))); self.end_headers(); self.wfile.write(encoded)
 
     def do_POST(self) -> None:
+        if not self._trusted():
+            self._send(403, {"error": "Forbidden"}); return
         try:
             body = self._body()
             if self.path == "/api/chat": result = self.application.chat(body.get("message", ""))
+            elif self.path == "/api/chat/stream":
+                self.send_response(200); self.send_header("Content-Type", "text/event-stream; charset=utf-8"); self.send_header("Cache-Control", "no-cache"); self.send_header("Connection", "close"); self.end_headers()
+                sentence = ""
+
+                def safe_chunks():
+                    # Headers are already sent, so report errors inside the stream.
+                    try:
+                        yield from self.application.chat_stream(body.get("message", ""))
+                    except (ValueError, KeyError, RuntimeError) as error:
+                        yield f"Error: {error}"
+
+                for chunk in safe_chunks():
+                    payload = json.dumps({"text": chunk}, ensure_ascii=False).encode("utf-8")
+                    self.wfile.write(b"data: " + payload + b"\n\n"); self.wfile.flush()
+                    sentence += chunk
+                    while any(mark in sentence for mark in ".!?\n"):
+                        cut = min((sentence.find(mark) for mark in ".!?\n" if sentence.find(mark) >= 0), default=-1) + 1
+                        self.application.speak_stream_sentence(sentence[:cut]); sentence = sentence[cut:]
+                if sentence.strip(): self.application.speak_stream_sentence(sentence)
+                self.wfile.write(b"data: [DONE]\n\n"); self.wfile.flush()
+                return
+            elif self.path == "/api/voice/stop":
+                self.application.stop_talking(); result = {"stopped": True}
+            elif self.path == "/api/history/clear":
+                self.application.history.clear(); result = {"cleared": True}
             elif self.path == "/api/tasks": result = self.application.create_task(body.get("request", ""))
             elif self.path.endswith("/cancel") and self.path.startswith("/api/tasks/"):
                 result = self.application.cancel_task(self.path.split("/")[3])
@@ -74,7 +120,19 @@ class _Handler(BaseHTTPRequestHandler):
                 result = self.application.confirm_task(self.path.split("/")[3], body.get("approved"))
             elif self.path == "/api/llm/connect-openai": result = self.application.connect_openai()
             elif self.path == "/api/llm/disconnect-openai": result = self.application.disconnect_openai()
-            elif self.path == "/api/voice/test": result = {"message": self.application.voice_test()}
+            elif self.path == "/api/voice/test": result = self.application.voice_test()
+            elif self.path == "/api/shutdown":
+                # Loopback-only explicit exit for background mode. The
+                # listener is stopped before the server is shut down.
+                if self.application.hands_free_service is not None:
+                    self.application.hands_free_service.stop()
+                shutdown_event = getattr(self.application, "background_shutdown_event", None)
+                if shutdown_event is not None:
+                    shutdown_event.set()
+                result = {"stopping": True}
+                self._send(200, result)
+                Thread(target=self.server.shutdown, daemon=True).start()
+                return
             else:
                 self._send(404, {"error": "Not found"}); return
             self._send(200, result)

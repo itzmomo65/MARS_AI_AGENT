@@ -41,6 +41,20 @@ class FakeMic:
     def capture(self, timeout): return self.audio
 
 
+class FailingMic(FakeMic):
+    def start(self): raise RuntimeError("Windows input device denied access")
+
+
+class FailingStt:
+    name = "failing_stt"
+    def transcribe(self, audio): raise RuntimeError("model could not decode bounded audio")
+
+
+class FailingTts:
+    name = "failing_tts"
+    def speak(self, text): raise RuntimeError("Windows speaker backend unavailable")
+
+
 class WindowsComputerVoiceTests(unittest.TestCase):
     def test_windows_capabilities_and_permissions(self):
         agent = WindowsAgent(FakeWindowsAdapter(), WindowsLimits(max_processes=1, max_windows=1, clipboard_enabled=False))
@@ -79,6 +93,44 @@ class WindowsComputerVoiceTests(unittest.TestCase):
         pipeline = VoicePipeline(mic, MockSpeechToText("text"), MockTextToSpeech(), SimpleWakeWordDetector(), lambda text: "ok", enabled=True)
         pipeline.push_to_talk()
         self.assertFalse(hasattr(pipeline, "audio_history"))
+
+    def test_successful_voice_pipeline_exposes_transcription_and_response(self):
+        mic, tts = FakeMic(AudioChunk(b"bounded pcm")), MockTextToSpeech()
+        pipeline = VoicePipeline(mic, MockSpeechToText("open notes"), tts, SimpleWakeWordDetector(), lambda text: f"done: {text}", enabled=True)
+        self.assertEqual(pipeline.push_to_talk(), "done: open notes")
+        self.assertEqual(pipeline.last_transcription, "open notes")
+        self.assertEqual(tts.spoken, ["done: open notes"])
+        self.assertTrue(mic.stopped)
+
+    def test_voice_audio_diagnostics_are_bounded_and_do_not_retain_audio(self):
+        audio = AudioChunk((1000).to_bytes(2, "little", signed=True) * 160)
+        pipeline = VoicePipeline(FakeMic(audio), MockSpeechToText("hello"), MockTextToSpeech(), SimpleWakeWordDetector(), lambda text: text, enabled=True)
+        pipeline.push_to_talk()
+        self.assertEqual(pipeline.last_audio_diagnostics["sample_rate"], 16_000)
+        self.assertEqual(pipeline.last_audio_diagnostics["channels"], 1)
+        self.assertGreater(pipeline.last_audio_diagnostics["peak"], 0)
+        self.assertEqual(pipeline.last_audio_diagnostics["vad_decision"], "speech_candidate")
+        self.assertNotIn("data", pipeline.last_audio_diagnostics)
+
+    def test_voice_errors_identify_the_failed_stage(self):
+        audio = AudioChunk(b"bounded pcm")
+        cases = [
+            (VoicePipeline(FailingMic(audio), MockSpeechToText("text"), MockTextToSpeech(), SimpleWakeWordDetector(), lambda text: text, enabled=True), "Microphone stream could not be opened: Windows input device denied access"),
+            (VoicePipeline(FakeMic(audio), FailingStt(), MockTextToSpeech(), SimpleWakeWordDetector(), lambda text: text, enabled=True), "Speech transcription failed: model could not decode bounded audio"),
+            (VoicePipeline(FakeMic(audio), MockSpeechToText("text"), MockTextToSpeech(), SimpleWakeWordDetector(), lambda text: (_ for _ in ()).throw(RuntimeError("local model unavailable")), enabled=True), "Local model response failed: local model unavailable"),
+            (VoicePipeline(FakeMic(audio), MockSpeechToText("text"), FailingTts(), SimpleWakeWordDetector(), lambda text: text, enabled=True), "Text-to-speech playback failed: Windows speaker backend unavailable"),
+        ]
+        for pipeline, expected in cases:
+            with self.subTest(expected=expected), self.assertRaisesRegex(VoicePipelineError, expected):
+                pipeline.push_to_talk()
+
+    def test_no_speech_has_a_recoverable_actionable_error(self):
+        pipeline = VoicePipeline(FakeMic(AudioChunk(b"bounded pcm")), MockSpeechToText(""), MockTextToSpeech(), SimpleWakeWordDetector(), lambda text: text, enabled=True)
+        with self.assertRaisesRegex(VoicePipelineError, "Speak while the recording indicator is active"):
+            pipeline.push_to_talk()
+        # A subsequent attended push-to-talk invocation remains possible.
+        pipeline.stt = MockSpeechToText("retry")
+        self.assertEqual(pipeline.push_to_talk(), "retry")
 
 
 if __name__ == "__main__": unittest.main()

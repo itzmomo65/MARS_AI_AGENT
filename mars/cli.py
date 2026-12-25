@@ -4,6 +4,9 @@ import argparse
 import json
 import shlex
 import sys
+from pathlib import Path
+from urllib.error import URLError
+from urllib.request import urlopen
 from dataclasses import asdict
 
 from mars.config import Settings
@@ -25,11 +28,14 @@ from mars.scheduler import SQLiteSchedulerStore, SchedulerService
 from mars.service import BackgroundService
 from mars.notifications import NotificationManager
 from datetime import datetime, timezone
-from mars.voice import VoicePipelineError, create_voice_pipeline
+from mars.voice import VoicePipelineError, create_speaker_verifier, create_voice_pipeline
+from mars.voice.local import FasterWhisperSpeechToText, SoundDeviceMicrophone, WindowsLocalTextToSpeech
 from mars.voice.cli import voice_status
+from mars.voice.startup import disable_startup, enable_startup, startup_launcher_path
 from mars.vision import MockVisionProvider, VisionLimits, VisionPermission, VisionService
 from mars.windows import WindowsAgent
 from mars.windows.agent import WindowsLimits
+from mars.upgrades import UpgradeError, UpgradeManager
 
 
 def confirm_tool_call(call: object, details: dict[str, object]) -> bool:
@@ -80,6 +86,38 @@ def run_tool_command(agent: MARSAgent, parts: list[str]) -> int:
     result = agent.execute_tool(name, arguments)
     print(json.dumps(result.as_dict(), indent=2, default=str))
     return 0 if result.success else 2
+
+
+def run_upgrade_command(parts: list[str]) -> int:
+    """Manage approval-gated code proposals in an isolated worktree."""
+    manager = UpgradeManager()
+    if len(parts) == 1 or parts[1] == "list":
+        print(json.dumps([asdict(item) for item in manager.list()], indent=2))
+        return 0
+    operation = parts[1]
+    try:
+        if operation == "propose" and len(parts) >= 4:
+            description = parts[2]
+            patch_path = Path(parts[3]).resolve()
+            proposal = manager.propose(description, patch_path.read_text(encoding="utf-8"))
+            print(json.dumps(asdict(proposal), indent=2))
+            return 0
+        if operation == "show" and len(parts) == 3:
+            print(manager.inspect(parts[2]))
+            return 0
+        if operation == "approve" and len(parts) == 3:
+            proposal = manager.apply(parts[2])
+            print(json.dumps(asdict(proposal), indent=2))
+            return 0
+        if operation in {"cleanup", "rollback"} and len(parts) == 3:
+            proposal = manager.cleanup(parts[2])
+            print(json.dumps(asdict(proposal), indent=2))
+            return 0
+    except (OSError, UpgradeError) as error:
+        print(f"Error: {error}")
+        return 2
+    print("Usage: upgrade list | propose <description> <patch-file> | show <id> | approve <id> | cleanup <id>")
+    return 2
 
 
 def run_task_command(agent: MARSAgent, parts: list[str], settings: Settings) -> int:
@@ -381,11 +419,50 @@ def run_llm_command(manager: ProviderManager, parts: list[str]) -> int:
 
 def run_voice_command(agent: MARSAgent, parts: list[str], settings: Settings) -> int:
     if len(parts) < 2 or parts[1] == "status":
-        print(voice_status(settings.voice_enabled, settings.wake_word, settings.stt_provider, settings.tts_provider))
+        verifier = create_speaker_verifier(settings.speaker_profile_path, threshold=settings.speaker_verification_threshold, model=settings.speaker_model)  # type: ignore[arg-type]
+        print(voice_status(settings.voice_enabled, settings.wake_word, settings.stt_provider, settings.tts_provider, hands_free=settings.hands_free_enabled, enrolled=verifier.is_enrolled()))
         return 0
-    if parts[1] != "test":
-        print(f"Error: unknown voice operation: {parts[1]}")
-        return 2
+    operation = parts[1]
+    # Removing the local profile must remain possible even if optional audio
+    # packages are not installed or an audio device is unavailable.
+    if operation == "clear-owner":
+        create_speaker_verifier(settings.speaker_profile_path, threshold=settings.speaker_verification_threshold, model=settings.speaker_model).clear_owner_voice()  # type: ignore[arg-type]
+        print("Owner voice profile removed")
+        return 0
+    if operation == "diagnose":
+        # This is deliberately a readiness check: it opens no recording
+        # stream, captures no audio, and never sends text to an LLM.
+        try:
+            microphone = SoundDeviceMicrophone(
+                max_duration=settings.max_voice_recording_seconds,
+                max_audio_bytes=settings.max_voice_audio_bytes,
+                device=settings.voice_microphone_device,
+            )
+            microphone.start(); microphone.stop()
+            FasterWhisperSpeechToText(settings.stt_model, max_audio_bytes=settings.max_voice_audio_bytes, language=settings.voice_language, allow_model_download=settings.stt_allow_model_download)._get_model()
+            WindowsLocalTextToSpeech(settings.tts_voice)._get_engine()
+            verifier = create_speaker_verifier(settings.speaker_profile_path, threshold=settings.speaker_verification_threshold, model=settings.speaker_model)  # type: ignore[arg-type]
+            model_reachable = False
+            if settings.local_model:
+                try:
+                    with urlopen(f"{settings.local_base_url.rstrip('/')}/models", timeout=5) as response:
+                        models = json.loads(response.read().decode("utf-8")).get("data", [])
+                    model_reachable = any(isinstance(item, dict) and item.get("id") == settings.local_model for item in models)
+                except (URLError, OSError, ValueError, json.JSONDecodeError):
+                    model_reachable = False
+            print(json.dumps({
+                "voice_enabled": settings.voice_enabled,
+                "microphone": "ready", "stt_provider": settings.stt_provider,
+                "stt_model": settings.stt_model, "stt": "ready", "tts_provider": settings.tts_provider,
+                "tts": "ready", "wake_word": settings.wake_word,
+                "owner_voice_enrolled": verifier.is_enrolled(), "local_llm_provider": "local",
+                "local_model": settings.local_model or "not configured",
+                "local_endpoint": settings.local_base_url, "local_model_reachable": model_reachable,
+            }, indent=2))
+            return 0
+        except (ValueError, RuntimeError) as error:
+            print(f"Voice diagnostic error: {error}", file=sys.stderr)
+            return 2
     try:
         pipeline = create_voice_pipeline(
             settings,
@@ -397,11 +474,61 @@ def run_voice_command(agent: MARSAgent, parts: list[str], settings: Settings) ->
                 max_result_size=settings.max_tool_result_size,
             ).message.content,
         )
-        print(pipeline.push_to_talk())
+        if operation == "test": print(pipeline.push_to_talk())
+        elif operation == "wake-test": print(pipeline.wake_word_push_to_talk())
+        elif operation == "enroll":
+            if not settings.voice_enabled:
+                raise ValueError("Set MARS_VOICE_ENABLED=true before enrollment")
+            verifier = create_speaker_verifier(settings.speaker_profile_path, threshold=settings.speaker_verification_threshold, model=settings.speaker_model)  # type: ignore[arg-type]
+            phrases = (
+                "ARISE MARS, this is my owner voice.",
+                "MARS, please prepare my local assistant.",
+                "My voice unlocks only my local MARS assistant.",
+            )
+            if settings.speaker_model.casefold() == "ecapa":
+                phrases += (
+                    "ARISE, I am the owner of this MARS assistant.",
+                    "MARS, listen only to my verified voice.",
+                )
+            duration = min(settings.speech_timeout, 8.0)
+            samples = []
+            print("Owner voice enrollment starting. Microphone is being prepared.", flush=True)
+            print(f"You will record {len(phrases)} samples, about {duration:g} seconds each. Raw audio stays in memory only.", flush=True)
+            pipeline.enable()
+            for index, phrase in enumerate(phrases, start=1):
+                print(f"Sample {index}/{len(phrases)} — get ready. Please say: {phrase}", flush=True)
+                print("Recording now — please speak.", flush=True)
+                try:
+                    pipeline.microphone.start()
+                    audio = pipeline.microphone.capture(duration)
+                finally:
+                    pipeline.microphone.stop()
+                print("Recording complete. Processing...", flush=True)
+                try:
+                    verifier.validate_enrollment_sample(audio)
+                except ValueError as error:
+                    print(f"Sample {index}/{len(phrases)} rejected: {error}", flush=True)
+                    raise ValueError(f"Enrollment stopped; retry from Sample 1. {error}") from None
+                samples.append(audio)
+                print(f"Sample {index}/{len(phrases)} accepted.", flush=True)
+                if index < len(phrases):
+                    print("Next sample required. Wait for the next recording prompt.", flush=True)
+            verifier.enroll_owner_voice(samples)
+            print("Owner voice enrollment complete. Raw recordings were discarded; only the local profile was saved.", flush=True)
+        else: print("Error: voice operation must be status, diagnose, test, wake-test, enroll, or clear-owner"); return 2
         return 0
     except (ValueError, VoicePipelineError, RuntimeError) as error:
         print(f"Voice error: {error}", file=sys.stderr)
         return 2
+
+
+def run_startup_command(parts: list[str]) -> int:
+    operation = parts[1] if len(parts) > 1 else "status"
+    if operation == "status": print(json.dumps({"enabled": startup_launcher_path().exists(), "launcher": str(startup_launcher_path())}, indent=2)); return 0
+    if operation == "enable":
+        path = enable_startup(parts[2] if len(parts) > 2 else None); print(json.dumps({"enabled": True, "launcher": str(path)}, indent=2)); return 0
+    if operation == "disable": print(json.dumps({"disabled": disable_startup()}, indent=2)); return 0
+    print("Error: startup operation must be status, enable [MARS.exe], or disable"); return 2
 
 
 def main() -> int:
@@ -425,6 +552,10 @@ def main() -> int:
         from mars.desktop import serve
         serve()
         return 0
+    if args.command and args.command[0] == "startup":
+        return run_startup_command(args.command)
+    if args.command and args.command[0] == "upgrade":
+        return run_upgrade_command(args.command)
     if args.command and args.command[0] == "voice" and len(args.command) <= 1:
         print(voice_status(settings.voice_enabled, settings.wake_word, settings.stt_provider, settings.tts_provider))
         return 0

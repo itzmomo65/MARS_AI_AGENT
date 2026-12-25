@@ -412,4 +412,83 @@ Notifications are local, bounded status summaries for reminders, completed or fa
 
 For the next month, use `python -m mars health`, `service health`, `task list`, `workflow list`, and `schedule list` before and after notable runs. Observe attended voice and false wake activations, response and memory usefulness, task/workflow/schedule reliability, notifications, browser and screen behavior, confirmation usability, resource use, crashes, slow responses, and failures. No telemetry is collected automatically.
 
-The React/Vite UI remains a loopback client: start the backend with `python -m mars desktop serve`, then run `npm run dev` from `desktop/frontend`; `python -m mars.desktop.launcher` opens the built local UI in the optional native WebView shell. Build the slim Windows executable after `npm run build` with `python -m PyInstaller --noconfirm --clean packaging/mars-desktop.spec`; validate it non-interactively with `dist/MARS.exe --smoke-test`. The recipe includes only the Windows WebView path, not optional voice, browser automation, or vision dependencies. The API binds only to loopback and exposes no shell, arbitrary-file, or credential endpoints.
+The React/Vite UI remains a loopback client: start the backend with `python -m mars desktop serve`, then run `npm run dev` from `desktop/frontend`; `python -m mars.desktop.launcher` opens the built local UI in the optional native WebView shell. Build the slim Windows executable after `npm run build` with `python -m PyInstaller --noconfirm --clean packaging/mars-desktop.spec`; validate it non-interactively with `dist/MARS.exe --smoke-test`. When the optional voice extra is installed at build time, the package also includes its focused Windows voice runtime. `MARS.exe --tts-diagnostic` writes a safe, non-secret SAPI diagnostic to `%LOCALAPPDATA%\\MARS\\tts-diagnostic.json`; `MARS.exe --speak-demo` submits one bounded real local SAPI test phrase and exits. The API binds only to loopback and exposes no shell, arbitrary-file, or credential endpoints.
+
+## Owner voice and ARISE hands-free mode
+
+`ARISE` is the configurable default wake word. Hands-free mode is off until the
+owner explicitly enrolls three local samples: set `MARS_VOICE_ENABLED=true`,
+configure the local voice extra and models, then run `python -m mars voice
+enroll`. The profile is a small derived acoustic feature vector at
+`MARS_SPEAKER_PROFILE_PATH` (default `data/owner_voice_profile.json`); raw
+recordings and transcripts are never retained. Remove it with `python -m mars
+voice clear-owner`.
+
+Enrollment is terminal-guided: MARS announces each of three recordings, shows
+the distinct phrase to say, prints when recording starts/stops, validates the
+sample before moving on, and explains a rejection. Speak each prompted phrase
+at a normal volume for the displayed duration. If a sample is rejected, no
+profile is created and enrollment must be restarted; raw samples remain only
+in memory during that explicit command.
+
+The local acoustic verifier compares the wake sample to the enrolled profile
+before a command is captured. It is probabilistic, not perfect biometric
+security: tune `MARS_SPEAKER_VERIFICATION_THRESHOLD` and retain the existing
+tool confirmation boundary. No LLM authorizes identity.
+
+To create a transparent, user-level startup entry for a packaged executable,
+run `python -m mars startup enable <path-to-MARS.exe>`; it creates the visible,
+removable Startup-folder command file `MARS Hands-Free.cmd`. Inspect or remove it with
+`mars startup status` / `mars startup disable`. It launches MARS with
+`--hands-free`, which uses transient bounded microphone chunks only while the
+application is running. It never installs a service, changes UAC, or starts
+without this explicit configuration.
+
+When `MARS_LOCAL_MODEL` (and optionally `MARS_LOCAL_BASE_URL`) is set while
+enabling Startup, the visible launcher copies those non-secret local settings
+so login uses the same local model. It never writes API keys or OpenAI
+configuration into the launcher. `MARS_LLM_TIMEOUT` is also copied when set;
+larger local models may need a longer timeout. Qwen3.5:9B was validated here
+with `MARS_LLM_TIMEOUT=180`.
+
+For real hands-free use, install the optional local runtime before packaging:
+`python -m pip install .[voice]`. This supplies `sounddevice`,
+`faster-whisper`, and `pyttsx3`; configure a locally available Whisper model
+via `MARS_STT_MODEL`, a local LLM via `MARS_LOCAL_MODEL`, and the normal
+Windows input/output devices. The packaged executable only includes optional
+voice modules and their direct native CPU/Windows dependencies when they are
+present at packaging time; models are not embedded. The first configured
+faster-whisper model download is explicit when `voice diagnose` or voice use
+initializes it only if `MARS_STT_ALLOW_MODEL_DOWNLOAD=true`; model data then
+remains in the normal local Hugging Face cache. The default is cache-only and
+does not make speech-runtime network requests.
+
+Use the non-recording readiness check before enrollment:
+
+```powershell
+python -m mars voice diagnose
+python -m mars llm status
+```
+
+`voice diagnose` verifies the selected microphone can be opened, initializes
+the configured local Whisper model, and initializes the installed Windows SAPI
+voice. It does not capture or save audio and does not contact an LLM. A fully
+hands-free loop additionally requires an explicit owner enrollment and a
+configured reachable `MARS_LOCAL_MODEL`. Rebuild the packaged executable only
+after `.[voice]` is installed:
+
+```powershell
+cd desktop/frontend; npm run build; cd ../..
+python -m PyInstaller --noconfirm --workpath voice-package-work --distpath voice-package-output packaging/mars-desktop.spec
+```
+
+### Approval-gated self-upgrades
+
+MARS can prepare software changes without editing the active checkout. Use
+`python -m mars upgrade propose <description> <patch-file>` to create a
+proposal in a dedicated Git worktree. Inspect it with `upgrade show <id>` and
+apply it only after explicit owner approval with `upgrade approve <id>`.
+Approval runs bounded compilation, tests, frontend build checks, and
+`git diff --check`, then commits only the isolated upgrade branch. MARS never
+accepts arbitrary shell commands, force-resets, force-pushes, or silently
+rewrites its production checkout.

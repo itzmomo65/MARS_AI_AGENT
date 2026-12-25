@@ -36,6 +36,16 @@ class ToolCallingEngine:
     ) -> ChatResponse:
         available_tools = tuple(agent.registry.discover())
         request = agent.conversation.request(prompt, available_tools)
+        if agent.context_assembler is not None:
+            context_items = agent.context_assembler.assemble(prompt)
+            context_text = agent.context_assembler.as_text(context_items)
+            if context_text:
+                request = ChatRequest(
+                    messages=request.messages,
+                    system_prompt=request.system_prompt + "\nRELEVANT PERSISTENT CONTEXT (use only when relevant):\n" + context_text,
+                    available_tools=request.available_tools,
+                    metadata={"context_items": [item.as_dict() for item in context_items]},
+                )
         validator = ToolCallValidator(agent.registry)
         response = agent.provider.generate(request)
         total_calls = 0

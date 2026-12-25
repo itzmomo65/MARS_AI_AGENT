@@ -11,10 +11,13 @@ ToolRegistry, permission checks, confirmation requirements, or execution
 limits, and must never receive authority to execute arbitrary code, shell
 commands, filesystem actions, or Windows automation directly.
 
-Voice remains disabled by default.  The optional `voice` extra provides local
-push-to-talk microphone input, local faster-whisper STT, and Windows-friendly
-local pyttsx3 TTS.  It does not continuously listen, upload audio, or persist
-raw microphone audio.
+Voice remains disabled by default. The optional `voice` extra provides local
+sounddevice microphone input, CPU faster-whisper STT, and Windows SAPI through
+pyttsx3. On Windows, the packaged TTS adapter prefers the installed local
+System.Speech/SAPI assembly and falls back to pyttsx3 SAPI5. `python -m mars voice diagnose` checks device/STT/TTS readiness
+without capturing audio. Hands-free ARISE listening starts only through the
+visible packaged launcher with `--hands-free`, after explicit enrollment, and
+uses transient bounded chunks only; it does not upload or persist raw audio.
 
 Tasks are bounded and persistent. `TaskManager` is the only task route to
 ToolRegistry execution; it records safe checkpoint metadata, enforces limits,

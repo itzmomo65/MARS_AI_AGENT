@@ -85,3 +85,11 @@ class ProviderManager(LLMProvider):
 
     def generate(self, request: ChatRequest) -> ChatResponse:
         return self.get_active_provider().generate(request)
+
+    def generate_stream(self, request: ChatRequest):
+        """Stream from local Ollama; otherwise return the whole reply as one chunk."""
+        provider = self.get_active_provider()
+        if getattr(provider, "native_ollama", False) and not request.available_tools:
+            yield from provider.generate_stream(request)
+        else:
+            yield provider.generate(request).message.content

@@ -3,6 +3,7 @@
 from http.client import HTTPException
 import json
 import logging
+from collections.abc import Iterator
 from time import perf_counter
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlparse
@@ -35,12 +36,14 @@ class OpenAICompatibleLLMProvider(LLMProvider):
         timeout: float = 30.0,
         temperature: float = 0.2,
         require_api_key: bool = False,
+        native_ollama: bool = False,
     ) -> None:
         self.model = model.strip()
         self.base_url = base_url.strip().rstrip("/")
         self.api_key = api_key.strip() if api_key else None
         self.timeout = timeout
         self.temperature = temperature
+        self.native_ollama = native_ollama
         self._validate_configuration(require_api_key)
 
     def _validate_configuration(self, require_api_key: bool) -> None:
@@ -66,12 +69,34 @@ class OpenAICompatibleLLMProvider(LLMProvider):
         }
         if request.available_tools:
             payload["tools"] = [self._tool_definition(tool) for tool in request.available_tools]
+        # Ollama's OpenAI-compatible endpoint accepts max_tokens and keeps the
+        # model resident between requests. A bounded completion avoids long
+        # rambling responses while preserving the configured local model.
+        if self.base_url.startswith(("http://localhost", "http://127.0.0.1")):
+            payload["max_tokens"] = 1024
+            if self.name == "local":
+                payload["reasoning_effort"] = "none"
+            payload["keep_alive"] = "10m"
 
+        endpoint = self._endpoint()
+        if self.native_ollama and self.base_url.startswith(("http://localhost", "http://127.0.0.1")) and not request.available_tools:
+            # Ollama's native API exposes Qwen's reasoning switch. The
+            # OpenAI-compatible shim otherwise spends several seconds
+            # producing hidden reasoning before returning a short answer.
+            parsed = urlparse(self.base_url)
+            endpoint = f"{parsed.scheme}://{parsed.netloc}/api/chat"
+            payload = {
+                "model": self.model,
+                "messages": self._native_messages(request),
+                "stream": False,
+                "think": False,
+                "keep_alive": "10m",
+                "options": {"temperature": self.temperature, "num_predict": 1024},
+            }
         body = json.dumps(payload).encode("utf-8")
         headers = {"Content-Type": "application/json"}
         if self.api_key:
             headers["Authorization"] = f"Bearer {self.api_key}"
-        endpoint = self._endpoint()
         logger.info("LLM request started: provider=%s model=%s", self.name, self.model)
         started = perf_counter()
         try:
@@ -97,6 +122,42 @@ class OpenAICompatibleLLMProvider(LLMProvider):
         elapsed = perf_counter() - started
         logger.info("LLM request completed: provider=%s model=%s latency=%.3fs", self.name, self.model, elapsed)
         return self._response(raw_response)
+
+    def generate_stream(self, request: ChatRequest) -> Iterator[str]:
+        """Yield local Ollama text chunks for safe, no-tool experiments.
+
+        This is intentionally opt-in by callers. Tool requests continue to use
+        ``generate`` so confirmations and permission boundaries are unchanged.
+        """
+        if request.available_tools or not self.native_ollama or not self.base_url.startswith(("http://localhost", "http://127.0.0.1")):
+            raise LLMConfigurationError("Streaming is limited to no-tool local Ollama requests")
+        parsed = urlparse(self.base_url)
+        endpoint = f"{parsed.scheme}://{parsed.netloc}/api/chat"
+        body = json.dumps({
+            "model": self.model,
+            "messages": self._native_messages(request),
+            "stream": True,
+            "think": False,
+            "keep_alive": "10m",
+            "options": {"temperature": self.temperature, "num_predict": 1024},
+        }).encode("utf-8")
+        headers = {"Content-Type": "application/json"}
+        if self.api_key:
+            headers["Authorization"] = f"Bearer {self.api_key}"
+        try:
+            response = urlopen(Request(endpoint, data=body, headers=headers, method="POST"), timeout=self.timeout)
+            with response:
+                for line in response:
+                    if not line.strip():
+                        continue
+                    item = json.loads(line.decode("utf-8"))
+                    chunk = item.get("message", {}).get("content", "")
+                    if isinstance(chunk, str) and chunk:
+                        yield chunk
+                    if item.get("done"):
+                        break
+        except (HTTPError, URLError, HTTPException, OSError, TimeoutError, json.JSONDecodeError) as error:
+            raise LLMConnectionError("Streaming local LLM request failed") from error
 
     def _endpoint(self) -> str:
         if self.base_url.endswith("/chat/completions"):
@@ -129,6 +190,15 @@ class OpenAICompatibleLLMProvider(LLMProvider):
             messages.append(item)
         return messages
 
+    @classmethod
+    def _native_messages(cls, request: ChatRequest) -> list[dict[str, object]]:
+        """Ollama's native API wants tool arguments as objects, not JSON text."""
+        messages = cls._messages(request)
+        for item in messages:
+            for call in item.get("tool_calls", []):
+                call["function"]["arguments"] = json.loads(call["function"]["arguments"])
+        return messages
+
     @staticmethod
     def _tool_definition(metadata: dict[str, object]) -> dict[str, object]:
         return {
@@ -143,8 +213,13 @@ class OpenAICompatibleLLMProvider(LLMProvider):
     def _response(self, raw_response: bytes) -> ChatResponse:
         try:
             payload = json.loads(raw_response.decode("utf-8"))
-            choice = payload["choices"][0]
-            message_payload = choice["message"]
+            if "message" in payload and "choices" not in payload:
+                message_payload = payload["message"]
+                provider_model = payload.get("model", self.model)
+            else:
+                choice = payload["choices"][0]
+                message_payload = choice["message"]
+                provider_model = payload.get("model", self.model)
             content = message_payload.get("content") or ""
             if not isinstance(content, str):
                 raise TypeError("content is not text")
@@ -157,7 +232,7 @@ class OpenAICompatibleLLMProvider(LLMProvider):
         return ChatResponse(
             message=Message(Role.ASSISTANT, content, tool_calls=tool_calls),
             provider=self.name,
-            model=payload.get("model", self.model),
+            model=provider_model,
             usage=usage,
             tool_calls=tool_calls,
         )
