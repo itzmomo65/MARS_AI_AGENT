@@ -78,25 +78,24 @@ class DesktopIntegrationTests(unittest.TestCase):
         self.assertIn('"web":{"fetch":true', context)
         self.assertIn('"research":true', context)
 
-    def test_web_search_is_a_controlled_deterministic_route(self) -> None:
+    def _ask_with_search(self, question: str, title: str) -> None:
         app = create_application(self.settings)
-        # The route must select the registered web tool before an LLM call.
-        with patch.object(app.agent, "execute_tool") as execute:
+        answer = type("Reply", (), {"message": type("M", (), {"content": "Short answer."})()})()
+        # Search first, then one model call with no tools to word the answer.
+        with patch.object(app.agent, "execute_tool") as execute, patch.object(app.agent.provider, "generate", return_value=answer) as generate:
             execute.return_value.success = True
-            execute.return_value.output = {"results": [{"title": "Latest AI", "url": "https://example.com"}]}
-            response = app.chat("search the web for latest AI", speak=False)
-        self.assertEqual(response["provider"], "mars_router")
+            execute.return_value.output = {"results": [{"title": title, "url": "https://example.com"}]}
+            response = app.chat(question, speak=False)
+        self.assertEqual(response["message"], "Short answer. (Source: example.com)")
         execute.assert_called_once()
         self.assertEqual(execute.call_args.args[0], "web_search")
+        self.assertEqual(generate.call_args.args[0].available_tools, ())
 
-    def test_current_information_uses_web_search_without_llm(self) -> None:
-        app = create_application(self.settings)
-        with patch.object(app.agent, "execute_tool") as execute:
-            execute.return_value.success = True
-            execute.return_value.output = {"results": [{"title": "AI news", "url": "https://example.com"}]}
-            response = app.chat("What is the latest AI news today?", speak=False)
-        self.assertEqual(response["provider"], "mars_router")
-        self.assertEqual(execute.call_args.args[0], "web_search")
+    def test_web_search_answers_from_the_results(self):
+        self._ask_with_search("search the web for latest AI", "Latest AI")
+
+    def test_current_information_uses_web_search(self):
+        self._ask_with_search("What is the latest AI news today?", "AI news")
 
 
 if __name__ == "__main__":

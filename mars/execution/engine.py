@@ -37,7 +37,7 @@ class ToolCallingEngine:
         available_tools = tuple(agent.registry.discover())
         request = agent.conversation.request(prompt, available_tools)
         if agent.context_assembler is not None:
-            context_items = agent.context_assembler.assemble(prompt, agent.conversation.messages)
+            context_items = agent.context_assembler.assemble(prompt)
             context_text = agent.context_assembler.as_text(context_items)
             if context_text:
                 request = ChatRequest(

@@ -3,6 +3,8 @@
 from threading import Thread
 from threading import Event
 import argparse
+import logging
+from logging.handlers import RotatingFileHandler
 from dataclasses import replace
 import json
 from urllib.request import urlopen
@@ -12,6 +14,8 @@ import sys
 
 from mars.desktop.application import create_application
 from mars.desktop.server import create_server
+from mars.desktop import tray
+from mars.assistant import window
 from mars.voice import HandsFreeVoiceService, VoicePipelineError, create_speaker_verifier, create_voice_pipeline
 from mars.voice.local import FasterWhisperSpeechToText, SoundDeviceMicrophone, WindowsLocalTextToSpeech
 from mars.paths import application_data_dir
@@ -31,7 +35,9 @@ def main(argv: list[str] | None = None) -> int:
         help="Speak one explicit local TTS test phrase (or the Windows TTS diagnostic phrase), then exit",
     )
     parser.add_argument("--tts-diagnostic", action="store_true", help="Write safe packaged Windows TTS diagnostics, then exit")
+    parser.add_argument("--tray", action="store_true", help="Run from the notification area without a window")
     args = parser.parse_args(argv)
+    _log_to_file()
     background_mutex = None
     if args.background:
         background_mutex = _acquire_background_mutex()
@@ -108,12 +114,14 @@ def main(argv: list[str] | None = None) -> int:
             _write_tts_diagnostic(tts.diagnostic())
             print("MARS packaged TTS diagnostic passed")
             return 0
+        application.assistant.reminders.start(application.announce)
+        window.watch()
         hands_free = None
         if args.hands_free or application.settings.hands_free_enabled:
             settings = replace(application.settings, hands_free_enabled=True, voice_enabled=True)
             application.settings = settings
             try:
-                pipeline = create_voice_pipeline(settings, lambda text: application.chat(text)["message"])
+                pipeline = create_voice_pipeline(settings, lambda text: application.chat(text, speak=False, source="voice")["message"])
                 verifier = create_speaker_verifier(settings.speaker_profile_path, threshold=settings.speaker_verification_threshold, model=settings.speaker_model)  # type: ignore[arg-type]
                 hands_free = HandsFreeVoiceService(pipeline, verifier, enabled=True, listen_seconds=settings.hands_free_listen_seconds)
                 hands_free.start()
@@ -122,6 +130,11 @@ def main(argv: list[str] | None = None) -> int:
                 # Startup remains visible and removable even on a machine that
                 # has not installed the explicitly optional local voice stack.
                 application.hands_free_error = str(error)
+        if args.tray:
+            shutdown_event = Event()
+            application.background_shutdown_event = shutdown_event
+            tray.run(url, application.stop_talking, shutdown_event)
+            return 0
         if args.background:
             # Login-started mode intentionally has no visible window, but the
             # loopback API and enrolled hands-free listener remain alive. A
@@ -147,6 +160,21 @@ def main(argv: list[str] | None = None) -> int:
         server.shutdown(); server.server_close()
         _release_background_mutex(background_mutex)
     return 0
+
+
+def _log_to_file() -> None:
+    """Keep a small error log, so problems can be traced after the window closes."""
+    try:
+        path = application_data_dir() / "mars.log"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        handler = RotatingFileHandler(path, maxBytes=500_000, backupCount=1, encoding="utf-8")
+    except OSError:
+        return
+    handler.setLevel(logging.INFO)
+    handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
+    root = logging.getLogger()
+    root.addHandler(handler)
+    root.setLevel(logging.INFO)
 
 
 def _acquire_background_mutex():

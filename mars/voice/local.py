@@ -6,6 +6,8 @@ the relevant adapter.  These adapters never upload audio or use a network.
 
 from __future__ import annotations
 
+from array import array
+from collections import deque
 from io import BytesIO
 from importlib import import_module
 import os
@@ -14,6 +16,7 @@ from pathlib import Path
 import struct
 import wave
 import ctypes
+from threading import Event
 from typing import Any
 
 from mars.voice.interfaces import AudioChunk
@@ -27,6 +30,19 @@ class LocalVoiceError(RuntimeError):
 def _failure_detail(error: Exception) -> str:
     """Return one bounded diagnostic line without including audio or secrets."""
     return (str(error).replace("\n", " ").strip() or error.__class__.__name__)[:240]
+
+
+def _add_nvidia_dll_dirs() -> None:
+    """Let Windows find the CUDA DLLs installed by the nvidia-* pip packages."""
+    if sys.platform != "win32":
+        return
+    for entry in sys.path:
+        for folder in Path(entry or ".").glob("nvidia/*/bin"):
+            location = str(folder.resolve())
+            if location in os.environ.get("PATH", "").split(os.pathsep):
+                continue
+            os.environ["PATH"] = location + os.pathsep + os.environ.get("PATH", "")
+            os.add_dll_directory(location)
 
 
 class SoundDeviceMicrophone:
@@ -131,6 +147,76 @@ class SoundDeviceMicrophone:
     def stop(self) -> None:
         self._started = False
 
+    def capture_phrase(
+        self,
+        timeout: float,
+        *,
+        end_silence: float = 0.9,
+        min_seconds: float = 0.0,
+        on_partial=None,
+        should_stop=None,
+    ) -> AudioChunk | None:
+        """Record one phrase and return as soon as the speaker pauses.
+
+        Returns None when nobody spoke within ``timeout`` seconds.
+        ``min_seconds`` keeps the clip at least that long by including audio
+        from just before the speech started.
+        """
+        if not self._started:
+            raise LocalVoiceError("Microphone has not been started")
+        if timeout <= 0:
+            raise LocalVoiceError("Recording duration must be positive")
+        block_seconds = 0.1
+        rate = self.capture_sample_rate
+        frames = int(rate * block_seconds)
+        limit = int(min(timeout, self.max_duration) / block_seconds)
+        limit = min(limit, self.max_audio_bytes // (frames * 2))
+        quiet_blocks = max(1, round(end_silence / block_seconds))
+        minimum = round(min_seconds / block_seconds)
+        floor_level = float(os.getenv("MARS_VOICE_MIN_LEVEL", "120"))
+        before: deque = deque(maxlen=max(4, minimum))
+        levels: deque = deque(maxlen=50)
+        clip: list[bytes] = []
+        voiced = quiet = waited = 0
+        try:
+            backend = self._backend()
+            with backend.RawInputStream(samplerate=rate, blocksize=frames, device=self.device, channels=1, dtype="int16") as stream:
+                while not (should_stop and should_stop()):
+                    block, _overflowed = stream.read(frames)
+                    block = bytes(block)
+                    samples = array("h", block)
+                    level = (sum(value * value for value in samples) / max(1, len(samples))) ** 0.5
+                    levels.append(level)
+                    # Adapt to the room: speech must stand clearly above the
+                    # quietest recent block.
+                    threshold = min(max(min(levels) * 2.5, floor_level), 1500.0)
+                    loud = level >= threshold
+                    if not clip:
+                        before.append(block)
+                        voiced = voiced + 1 if loud else 0
+                        waited += 1
+                        if voiced >= 2:
+                            clip = list(before)[-4:]
+                        elif waited >= limit:
+                            return None
+                        continue
+                    clip.append(block)
+                    quiet = 0 if loud else quiet + 1
+                    if quiet >= quiet_blocks or len(clip) >= limit:
+                        break
+                    if on_partial and not quiet and len(clip) % 5 == 0:
+                        on_partial(AudioChunk(data=b"".join(clip), sample_rate=rate))
+        except LocalVoiceError:
+            raise
+        except Exception as error:
+            raise LocalVoiceError(f"Local microphone recording failed: {_failure_detail(error)}") from error
+        if not clip or (should_stop and should_stop()):
+            return None
+        if len(clip) < minimum:
+            earlier = list(before)[:-4]
+            clip = earlier[-(minimum - len(clip)):] + clip
+        return AudioChunk(data=b"".join(clip), sample_rate=rate)
+
     def capture(self, timeout: float) -> AudioChunk:
         if not self._started:
             raise LocalVoiceError("Microphone has not been started")
@@ -186,6 +272,7 @@ class FasterWhisperSpeechToText:
         CUDA load that will always fail.
         """
         try:
+            _add_nvidia_dll_dirs()
             supported = ctranslate2.get_supported_compute_types("cuda")
             if not supported:
                 return False
@@ -313,6 +400,7 @@ class WindowsLocalTextToSpeech:
         self.prefer_native = prefer_native
         self._engine = None
         self._backend = "uninitialized"
+        self._cancel = Event()
 
     @staticmethod
     def _system_speech_path() -> Path:
@@ -420,6 +508,10 @@ class WindowsLocalTextToSpeech:
             report["rate"] = engine.getProperty("rate")
         return report
 
+    def stop(self) -> None:
+        """Cut off the current sentence; safe to call from another thread."""
+        self._cancel.set()
+
     def speak(self, text: str) -> None:
         if not text.strip():
             return
@@ -430,7 +522,15 @@ class WindowsLocalTextToSpeech:
             if self._backend == "windows_sapi_system_speech":
                 # Synchronous native SAPI call: process lifetime cannot end
                 # before the utterance has been submitted and completed.
-                engine.Speak(text)
+                if not hasattr(engine, "SpeakAsync"):
+                    engine.Speak(text)
+                    return
+                self._cancel.clear()
+                prompt = engine.SpeakAsync(text)
+                while not prompt.IsCompleted:
+                    if self._cancel.wait(0.05):
+                        engine.SpeakAsyncCancelAll()
+                        break
             else:
                 engine.say(text)
                 engine.runAndWait()

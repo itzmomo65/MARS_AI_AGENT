@@ -50,7 +50,7 @@ class Settings:
     speech_timeout: float = 10.0
     voice_microphone_device: str | int | None = None
     voice_language: str | None = None
-    voice_silence_timeout: float = 2.0
+    voice_silence_timeout: float = 0.9
     max_voice_recording_seconds: float = 30.0
     max_voice_audio_bytes: int = 10_000_000
     hands_free_enabled: bool = False
@@ -118,7 +118,7 @@ class Settings:
             llm_model=os.getenv("MARS_LLM_MODEL", "mock-v1"),
             llm_base_url=os.getenv("MARS_LLM_BASE_URL") or None,
             llm_api_key=os.getenv("MARS_LLM_API_KEY") or None,
-            llm_timeout=float(configured("MARS_LLM_TIMEOUT", "llm_timeout", "30")),
+            llm_timeout=float(configured("MARS_LLM_TIMEOUT", "llm_timeout", "180")),
             llm_temperature=float(os.getenv("MARS_LLM_TEMPERATURE", "0.2")),
             llm_require_api_key=os.getenv("MARS_LLM_REQUIRE_API_KEY", "false").lower()
             in {"1", "true", "yes"},
@@ -151,12 +151,12 @@ class Settings:
             speech_timeout=float(os.getenv("MARS_SPEECH_TIMEOUT", "10")),
             voice_microphone_device=configured("MARS_VOICE_MICROPHONE_DEVICE", "voice_microphone_device", None) or None,
             voice_language=os.getenv("MARS_STT_LANGUAGE") or None,
-            voice_silence_timeout=float(os.getenv("MARS_VOICE_SILENCE_TIMEOUT", "2")),
+            voice_silence_timeout=float(os.getenv("MARS_VOICE_SILENCE_TIMEOUT", "0.9")),
             max_voice_recording_seconds=float(os.getenv("MARS_MAX_VOICE_RECORDING_SECONDS", "30")),
             max_voice_audio_bytes=int(os.getenv("MARS_MAX_VOICE_AUDIO_BYTES", "10000000")),
             hands_free_enabled=str(configured("MARS_HANDS_FREE_ENABLED", "hands_free_enabled", "false")).lower() in {"1", "true", "yes"},
             hands_free_listen_seconds=float(os.getenv("MARS_HANDS_FREE_LISTEN_SECONDS", "2")),
-            speaker_verification_threshold=float(os.getenv("MARS_SPEAKER_VERIFICATION_THRESHOLD", "0.90")),
+            speaker_verification_threshold=float(os.getenv("MARS_SPEAKER_VERIFICATION_THRESHOLD", "0.72" if str(configured("MARS_SPEAKER_MODEL", "speaker_model", "legacy")).casefold() == "ecapa" else "0.90")),
             speaker_model=str(configured("MARS_SPEAKER_MODEL", "speaker_model", "legacy")),
             speaker_profile_path=Path(os.getenv("MARS_SPEAKER_PROFILE_PATH")) if os.getenv("MARS_SPEAKER_PROFILE_PATH") else data_dir / "owner_voice_profile.json",
             vision_enabled=os.getenv("MARS_VISION_ENABLED", "false").lower() in {"1", "true", "yes"},

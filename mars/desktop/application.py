@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from threading import Lock, Thread
 from time import perf_counter
 from typing import Any
@@ -33,7 +33,9 @@ from mars.windows import WindowsAgent
 from mars.windows.agent import WindowsLimits
 from mars.paths import runtime_configuration_path
 from mars.intent import DesktopIntentRouter
+from mars.history import ChatHistory
 from mars.tools.web import register_web_tools
+from mars.assistant import Assistant
 
 
 class MarsApplication:
@@ -41,7 +43,9 @@ class MarsApplication:
 
     def __init__(self, settings: Settings, agent: MARSAgent, providers: ProviderManager, tasks: TaskManager, workflows: WorkflowExecutor | None = None, scheduler: SchedulerService | None = None, service: BackgroundService | None = None) -> None:
         self.settings = settings
+        self.history = ChatHistory(settings.data_dir / "chat_history.jsonl")
         self.agent = agent
+        self.assistant = Assistant(self)
         self.providers = providers
         self.tasks = tasks
         self.hands_free_error: str | None = None
@@ -96,6 +100,9 @@ class MarsApplication:
             "owner_voice": "enrolled" if (verifier is not None and verifier.is_enrolled()) or profile_exists else "not_enrolled",
             "owner_profile_path": str(getattr(verifier, "profile_path", profile_path)),
             "owner_profile_exists": profile_exists,
+            "wake_report": str(getattr(self.hands_free_service, "wake_report", "")),
+            "partial_text": str(getattr(self.hands_free_service, "partial_text", "")),
+            "stt_device": str(getattr(getattr(getattr(self.hands_free_service, "pipeline", None), "stt", None), "runtime_device", None) or ""),
             "speaker_verification": "verified" if owner_verified else "ready",
             "hands_free_error": hands_free_error or self._speaker_verifier_error,
             "runtime_error_stage": error_stage,
@@ -123,20 +130,18 @@ class MarsApplication:
             self._voice_pipeline.enable()
         return self._voice_pipeline
 
-    def chat(self, message: str, *, speak: bool = True) -> dict[str, str]:
+    def chat(self, message: str, *, speak: bool = True, source: str = "typed") -> dict[str, str]:
         if not isinstance(message, str) or not message.strip() or len(message) > 8_000:
             raise ValueError("Chat message must be between 1 and 8000 characters")
         started = perf_counter()
-        routed = DesktopIntentRouter(self.agent).route(message)
-        if routed is None:
-            llm_started = perf_counter()
-            tool_markers = ("open ", "launch ", "start ", "search ", "browse", "file", "folder", "remember", "forget", "task", "schedule", "calculate", "latest", "current", "today", "time")
-            response = self.agent.chat_with_tools(message) if any(marker in message.casefold() for marker in tool_markers) else self.agent.chat(message, include_tools=False)
-            result = {"message": response.message.content, "provider": response.provider, "model": response.model}
-            self.last_timing = {"route": "llm", "llm_seconds": round(perf_counter() - llm_started, 3), "response_seconds": round(perf_counter() - started, 3)}
-        else:
-            result = {"message": routed.message, "provider": "mars_router", "model": "deterministic"}
-            self.last_timing = {"route": routed.tool, "response_seconds": round(routed.elapsed_seconds, 3)}
+        # Saved before thinking starts, so spoken words appear on screen at once.
+        self.history.add("user", message, source)
+        try:
+            result = self._answer(message, started, source)
+        except Exception as error:
+            self.history.add("mars", f"Error: {error}", source)
+            raise
+        self.history.add("mars", result["message"] or "(The model returned an empty reply.)", source)
         if speak and self.settings.voice_enabled:
             tts_started = perf_counter()
             tts = self._pipeline().tts
@@ -147,19 +152,64 @@ class MarsApplication:
             self.last_timing["tts_dispatch_seconds"] = round(perf_counter() - tts_started, 3)
         return result
 
+    def stop_talking(self) -> None:
+        pipelines = (self._voice_pipeline, getattr(self.hands_free_service, "pipeline", None))
+        for pipeline in pipelines:
+            stop = getattr(getattr(pipeline, "tts", None), "stop", None)
+            if callable(stop):
+                stop()
+
+    def announce(self, text: str) -> None:
+        """Show and speak something MARS says on its own, such as a reminder."""
+        self.history.add("mars", text, "reminder")
+        if self.settings.voice_enabled:
+            tts = self._pipeline().tts
+            Thread(target=self._speak_desktop_response, args=(tts, text, perf_counter()), daemon=True, name="mars-tts-reminder").start()
+
+    def _answer(self, message: str, started: float, source: str = "typed") -> dict[str, str]:
+        reply = self.assistant.handle(message, source)
+        if reply is not None:
+            self.last_timing = {"route": "assistant", "response_seconds": round(perf_counter() - started, 3)}
+            return {"message": reply, "provider": "mars_assistant", "model": "command"}
+        routed = DesktopIntentRouter(self.agent).route(message)
+        if routed is None:
+            llm_started = perf_counter()
+            tool_markers = ("open ", "launch ", "start ", "search ", "browse", "file", "folder", "remember", "forget", "task", "schedule", "calculate", "latest", "current", "today", "time")
+            response = self.agent.chat_with_tools(message) if any(marker in message.casefold() for marker in tool_markers) else self.agent.chat(message, include_tools=False)
+            said = response.message.content
+            if "<tool_call>" in said or "<function=" in said:  # The model wrote a command as text; nothing ran.
+                said = "I didn't do that. Please say it another way, for example 'take a screenshot'."
+            result = {"message": said, "provider": response.provider, "model": response.model}
+            self.last_timing = {"route": "llm", "llm_seconds": round(perf_counter() - llm_started, 3), "response_seconds": round(perf_counter() - started, 3)}
+        else:
+            result = {"message": routed.message, "provider": "mars_router", "model": "deterministic"}
+            self.last_timing = {"route": routed.tool, "response_seconds": round(routed.elapsed_seconds, 3)}
+        return result
+
     def chat_stream(self, message: str):
         """Yield local no-tool LLM chunks and persist the final assistant turn."""
         if not isinstance(message, str) or not message.strip() or len(message) > 8_000:
             raise ValueError("Chat message must be between 1 and 8000 characters")
+        # Commands and tool requests take the same path as normal chat.
+        tool_markers = ("open ", "launch ", "start ", "search ", "browse", "file", "folder", "remember", "forget", "task", "schedule", "calculate", "latest", "current", "today", "time")
+        if self.assistant.parse(message) or DesktopIntentRouter(self.agent).route_matches(message) or any(marker in message.casefold() for marker in tool_markers):
+            yield self.chat(message, speak=False)["message"]
+            return
         provider = self.agent.provider
         stream = getattr(provider, "generate_stream", None)
         if not callable(stream):
             raise RuntimeError("Streaming is unavailable for the active provider")
         request = self.agent.conversation.request(message, available_tools=())
+        if self.agent.context_assembler is not None:
+            context_text = self.agent.context_assembler.as_text(self.agent.context_assembler.assemble(message))
+            if context_text:
+                request = replace(request, system_prompt=request.system_prompt + "\nRELEVANT PERSISTENT CONTEXT (use only when relevant):\n" + context_text)
+        self.history.add("user", message, "typed")
         chunks = []
         for chunk in stream(request):
             chunks.append(chunk)
             yield chunk
+        self.history.add("mars", "".join(chunks), "typed")
         self.agent.conversation.add_response(Message(Role.ASSISTANT, "".join(chunks)))
 
     def speak_stream_sentence(self, sentence: str) -> None:
@@ -234,7 +284,10 @@ def create_application(settings: Settings | None = None) -> MarsApplication:
     capabilities = (
         " Runtime capability facts are generated from the live registry and settings. "
         f"local text-to-speech is {'available' if settings.tts_provider == 'local' else 'unavailable'}. "
-        "Do not describe MARS as text-only when local TTS is available."
+        "Do not describe MARS as text-only when local TTS is available. "
+        "Never say you opened, played or changed anything unless a tool result in this turn shows it. "
+        "MARS has built-in commands the owner can say one at a time: open an app, play something on YouTube, "
+        "volume up or down, keyboard shortcuts, mouse moving and clicking, take a screenshot, lock my screen, remind me, find or read a file, search for something."
     )
     registry = create_default_registry(
         filesystem_service=filesystem,

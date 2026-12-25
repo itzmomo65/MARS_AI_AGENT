@@ -28,3 +28,15 @@ tts-sapi-package*.log
 e2e-package*/
 audit-quarantine/
 capability-package*/
+
+# Private data, backups and large files
+*.db
+*.zip
+*.exe
+owner_voice_profile.json
+chat_history.jsonl
+mars-backup/
+mars-settings.json
+mars-settings.old.json
+contacts.csv
+mars/data-path-package-output/

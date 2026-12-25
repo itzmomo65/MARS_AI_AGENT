@@ -73,7 +73,9 @@ class OpenAICompatibleLLMProvider(LLMProvider):
         # model resident between requests. A bounded completion avoids long
         # rambling responses while preserving the configured local model.
         if self.base_url.startswith(("http://localhost", "http://127.0.0.1")):
-            payload["max_tokens"] = 256
+            payload["max_tokens"] = 1024
+            if self.name == "local":
+                payload["reasoning_effort"] = "none"
             payload["keep_alive"] = "10m"
 
         endpoint = self._endpoint()
@@ -85,11 +87,11 @@ class OpenAICompatibleLLMProvider(LLMProvider):
             endpoint = f"{parsed.scheme}://{parsed.netloc}/api/chat"
             payload = {
                 "model": self.model,
-                "messages": self._messages(request),
+                "messages": self._native_messages(request),
                 "stream": False,
                 "think": False,
                 "keep_alive": "10m",
-                "options": {"temperature": self.temperature, "num_predict": 256},
+                "options": {"temperature": self.temperature, "num_predict": 1024},
             }
         body = json.dumps(payload).encode("utf-8")
         headers = {"Content-Type": "application/json"}
@@ -133,11 +135,11 @@ class OpenAICompatibleLLMProvider(LLMProvider):
         endpoint = f"{parsed.scheme}://{parsed.netloc}/api/chat"
         body = json.dumps({
             "model": self.model,
-            "messages": self._messages(request),
+            "messages": self._native_messages(request),
             "stream": True,
             "think": False,
             "keep_alive": "10m",
-            "options": {"temperature": self.temperature, "num_predict": 256},
+            "options": {"temperature": self.temperature, "num_predict": 1024},
         }).encode("utf-8")
         headers = {"Content-Type": "application/json"}
         if self.api_key:
@@ -186,6 +188,15 @@ class OpenAICompatibleLLMProvider(LLMProvider):
                     for call in message.tool_calls
                 ]
             messages.append(item)
+        return messages
+
+    @classmethod
+    def _native_messages(cls, request: ChatRequest) -> list[dict[str, object]]:
+        """Ollama's native API wants tool arguments as objects, not JSON text."""
+        messages = cls._messages(request)
+        for item in messages:
+            for call in item.get("tool_calls", []):
+                call["function"]["arguments"] = json.loads(call["function"]["arguments"])
         return messages
 
     @staticmethod

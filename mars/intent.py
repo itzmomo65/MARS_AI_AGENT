@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from datetime import datetime
 from time import perf_counter
 from typing import Any
 
@@ -77,16 +78,38 @@ class DesktopIntentRouter:
         if normalized.startswith(("search the web for ", "search the internet for ", "search online for ")):
             query = re.sub(r"^(?:search the web|search the internet|search online) for\s+", "", text.strip(), flags=re.I)
             return self._web_search(query, started)
-        if any(marker in normalized for marker in self._current_markers) and any(word in normalized for word in ("news", "model", "release", "ai", "technology", "tool", "version", "happened")):
+        if self._is_current_question(normalized):
             return self._web_search(text.strip(), started)
         if normalized in {"what time is it", "what time is it?", "tell me the time", "current time"}:
             result = self.agent.execute_tool("time", {})
-            return RoutedResponse(f"The local time is {result.output['iso']}.", "time", perf_counter() - started) if result.success else self._failure(result, started)
+            if not result.success:
+                return self._failure(result, started)
+            clock = datetime.fromisoformat(result.output["iso"]).strftime("%I:%M %p").lstrip("0")
+            return RoutedResponse(f"It's {clock}.", "time", perf_counter() - started)
         expression = self._arithmetic(normalized)
         if expression is not None:
             result = self.agent.execute_tool("calculator", {"expression": expression})
             return RoutedResponse(f"The answer is {result.output['result']}.", "calculator", perf_counter() - started) if result.success else self._failure(result, started)
         return None
+
+    def _is_current_question(self, normalized: str) -> bool:
+        topics = ("news", "model", "release", "ai", "technology", "tool", "version", "happened")
+        return any(re.search(rf"\b{marker}\b", normalized) for marker in self._current_markers) and any(
+            re.search(rf"\b{word}s?\b", normalized) for word in topics
+        )
+
+    def route_matches(self, text: str) -> bool:
+        """Whether route() would handle this text, without running any action."""
+        normalized = " ".join(text.casefold().strip().split())
+        prefixes = ("remember ", "what do you remember", "what do you know about my project", "forget ",
+                    "search the web for ", "search the internet for ", "search online for ")
+        exact = {"hi", "hello", "hey", "hey mars", "good morning", "good afternoon", "good evening",
+                 "open calculator", "launch calculator", "start calculator", "open youtube", "launch youtube",
+                 "start youtube", "open browser", "launch browser", "start browser", "what time is it",
+                 "what time is it?", "tell me the time", "current time"}
+        phrases = ("what did we decide", "continue the mars project", "continue fixing", "from our previous session", "yesterday")
+        return (normalized.startswith(prefixes) or normalized in exact or any(p in normalized for p in phrases)
+                or self._is_current_question(normalized) or self._arithmetic(normalized) is not None)
 
     def _web_search(self, query: str, started: float) -> RoutedResponse:
         result = self.agent.execute_tool("web_search", {"query": query})

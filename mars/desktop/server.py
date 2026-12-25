@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 import sys
 from typing import Any
+from urllib.parse import urlparse
 
 from mars.desktop.application import MarsApplication, create_application
 from mars.paths import application_data_dir
@@ -36,12 +37,22 @@ class _Handler(BaseHTTPRequestHandler):
             raise ValueError("JSON body must be an object")
         return value
 
+    def _trusted(self) -> bool:
+        """Refuse other websites in the browser that try to command MARS."""
+        host = self.headers.get("Host", "")
+        origin = self.headers.get("Origin")
+        local = urlparse(f"//{host}").hostname in {"127.0.0.1", "localhost", "::1"}
+        return local and (origin is None or origin == f"http://{host}")
+
     def do_GET(self) -> None:
+        if not self._trusted():
+            self._send(403, {"error": "Forbidden"}); return
         try:
             if self.path == "/api/status": self._send(200, self.application.status())
             elif self.path == "/api/llm/status": self._send(200, self.application.providers.status())
             elif self.path == "/api/voice/status": self._send(200, self.application.voice_status())
             elif self.path == "/api/tasks": self._send(200, self.application.list_tasks())
+            elif self.path == "/api/history": self._send(200, self.application.history.items())
             elif self.path == "/api/health": self._send(200, self.application.health())
             elif self.path == "/api/workflows": self._send(200, self.application.list_workflows())
             elif self.path == "/api/schedules": self._send(200, self.application.list_schedules())
@@ -68,13 +79,23 @@ class _Handler(BaseHTTPRequestHandler):
         encoded = candidate.read_bytes(); self.send_response(200); self.send_header("Content-Type", content_type); self.send_header("Content-Length", str(len(encoded))); self.end_headers(); self.wfile.write(encoded)
 
     def do_POST(self) -> None:
+        if not self._trusted():
+            self._send(403, {"error": "Forbidden"}); return
         try:
             body = self._body()
             if self.path == "/api/chat": result = self.application.chat(body.get("message", ""))
             elif self.path == "/api/chat/stream":
                 self.send_response(200); self.send_header("Content-Type", "text/event-stream; charset=utf-8"); self.send_header("Cache-Control", "no-cache"); self.send_header("Connection", "close"); self.end_headers()
                 sentence = ""
-                for chunk in self.application.chat_stream(body.get("message", "")):
+
+                def safe_chunks():
+                    # Headers are already sent, so report errors inside the stream.
+                    try:
+                        yield from self.application.chat_stream(body.get("message", ""))
+                    except (ValueError, KeyError, RuntimeError) as error:
+                        yield f"Error: {error}"
+
+                for chunk in safe_chunks():
                     payload = json.dumps({"text": chunk}, ensure_ascii=False).encode("utf-8")
                     self.wfile.write(b"data: " + payload + b"\n\n"); self.wfile.flush()
                     sentence += chunk
@@ -84,6 +105,10 @@ class _Handler(BaseHTTPRequestHandler):
                 if sentence.strip(): self.application.speak_stream_sentence(sentence)
                 self.wfile.write(b"data: [DONE]\n\n"); self.wfile.flush()
                 return
+            elif self.path == "/api/voice/stop":
+                self.application.stop_talking(); result = {"stopped": True}
+            elif self.path == "/api/history/clear":
+                self.application.history.clear(); result = {"cleared": True}
             elif self.path == "/api/tasks": result = self.application.create_task(body.get("request", ""))
             elif self.path.endswith("/cancel") and self.path.startswith("/api/tasks/"):
                 result = self.application.cancel_task(self.path.split("/")[3])

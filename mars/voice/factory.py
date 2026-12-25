@@ -6,6 +6,12 @@ from mars.config import Settings
 from mars.voice.interfaces import MockSpeechToText, MockTextToSpeech, SimpleWakeWordDetector, TranscriptionWakeWordDetector
 from mars.voice.local import FasterWhisperSpeechToText, PiperTextToSpeech, SoundDeviceMicrophone, WindowsLocalTextToSpeech
 from mars.voice.pipeline import VoicePipeline
+from mars.voice.spotter import SpottedWakeWordDetector
+
+
+def _wake_detector(wake_word: str, stt):
+    detector = TranscriptionWakeWordDetector(wake_word, stt)
+    return SpottedWakeWordDetector(detector) if wake_word.casefold() == "arise" else detector
 
 
 def create_voice_pipeline(settings: Settings, on_text: Callable[[str], str]) -> VoicePipeline:
@@ -33,7 +39,7 @@ def create_voice_pipeline(settings: Settings, on_text: Callable[[str], str]) -> 
         ),
         stt,
         tts,
-        TranscriptionWakeWordDetector(settings.wake_word, stt) if settings.hands_free_enabled else SimpleWakeWordDetector(settings.wake_word),
+        _wake_detector(settings.wake_word, stt) if settings.hands_free_enabled else SimpleWakeWordDetector(settings.wake_word),
         on_text,
         enabled=settings.voice_enabled,
         speech_timeout=min(settings.speech_timeout, settings.max_voice_recording_seconds),

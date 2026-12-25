@@ -44,7 +44,7 @@ class MARSAgent:
         logger.info("Processing chat request")
         request = self.conversation.request(prompt, available_tools=tuple(self.registry.discover()) if include_tools else ())
         if self.context_assembler is not None:
-            context_items = self.context_assembler.assemble(prompt, self.conversation.messages)
+            context_items = self.context_assembler.assemble(prompt)
             context_text = self.context_assembler.as_text(context_items)
             request = ChatRequest(
                 messages=request.messages,

@@ -12,7 +12,7 @@ import ipaddress
 import re
 import socket
 from typing import Any
-from urllib.parse import quote_plus, urlparse
+from urllib.parse import parse_qs, quote_plus, urlparse
 from urllib.request import Request, urlopen
 
 from mars.tools.base import Tool, ToolContext, ToolResult
@@ -53,6 +53,28 @@ def _read_bounded(response: Any) -> str:
     return data.decode(charset, errors="replace")
 
 
+def parse_results(body: str, limit: int = 5) -> list[dict[str, str]]:
+    """Read DuckDuckGo's HTML results, unwrapping its redirect links."""
+    def clean(value: str) -> str:
+        return " ".join(html.unescape(re.sub(r"<[^>]+>", "", value)).split())
+
+    results: list[dict[str, str]] = []
+    links = list(re.finditer(r'<a[^>]+class="result__a"[^>]+href="([^"]+)"[^>]*>(.*?)</a>', body, re.I | re.S))
+    for index, match in enumerate(links):
+        url = html.unescape(match.group(1))
+        parsed = urlparse(url)
+        if (parsed.hostname or "").endswith("duckduckgo.com"):
+            url = parse_qs(parsed.query).get("uddg", [""])[0]
+        if not url.startswith("http"):
+            continue  # Includes adverts, which have no uddg target.
+        end = links[index + 1].start() if index + 1 < len(links) else len(body)
+        snippet = re.search(r'class="result__snippet"[^>]*>(.*?)</(?:a|div|td)>', body[match.end():end], re.I | re.S)
+        results.append({"title": clean(match.group(2))[:300], "url": url[:2_000], "snippet": clean(snippet.group(1))[:500] if snippet else ""})
+        if len(results) >= limit:
+            break
+    return results
+
+
 class WebSearchTool(Tool):
     name = "web_search"
     description = "Search the public web for current information and return bounded source titles, snippets, and URLs."
@@ -67,15 +89,7 @@ class WebSearchTool(Tool):
         request = Request("https://html.duckduckgo.com/html/?q=" + quote_plus(query), headers={"User-Agent": _USER_AGENT})
         with urlopen(request, timeout=_TIMEOUT) as response:
             body = _read_bounded(response)
-        results: list[dict[str, str]] = []
-        for match in re.finditer(r'<a[^>]+class="result__a"[^>]+href="([^"]+)"[^>]*>(.*?)</a>', body, re.I | re.S):
-            url = html.unescape(match.group(1))
-            title = re.sub(r"<[^>]+>", "", html.unescape(match.group(2))).strip()
-            if not url.startswith("http"):
-                continue
-            results.append({"title": title[:300], "url": url[:2_000]})
-            if len(results) >= 5:
-                break
+        results = parse_results(body)
         return ToolResult.success_result(self.name, {"query": query, "results": results}, {"untrusted": True, "source": "duckduckgo"})
 
 
