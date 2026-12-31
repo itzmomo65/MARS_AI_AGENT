@@ -28,9 +28,20 @@ class _Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(encoded)
 
+    def _page(self, name: str = "page.html", kind: str = "text/html") -> None:
+        encoded = (Path(__file__).resolve().parents[1] / "workspace" / name).read_bytes()
+        self.send_response(200)
+        self.send_header("Content-Type", f"{kind}; charset=utf-8")
+        self.send_header("X-Frame-Options", "SAMEORIGIN")  # The desktop shows the workspace inside it.
+        self.send_header("Content-Length", str(len(encoded)))
+        self.end_headers()
+        self.wfile.write(encoded)
+
     def _body(self) -> dict[str, Any]:
         length = int(self.headers.get("Content-Length", "0"))
-        if length < 0 or length > self.max_body_bytes:
+        large = {"/api/workspace/send": 9_000_000, "/api/workspace/save": 2_000_000, "/api/workspace/desktop": 2_000_000}  # Pictures and edited files.
+        limit = large.get(self.path, self.max_body_bytes)
+        if length < 0 or length > limit:
             raise ValueError("Request body is too large")
         value = json.loads(self.rfile.read(length) or b"{}")
         if not isinstance(value, dict):
@@ -57,6 +68,15 @@ class _Handler(BaseHTTPRequestHandler):
             elif self.path == "/api/workflows": self._send(200, self.application.list_workflows())
             elif self.path == "/api/schedules": self._send(200, self.application.list_schedules())
             elif self.path == "/api/notifications": self._send(200, self.application.notifications())
+            elif self.path == "/workspace": self._page()
+            elif self.path == "/desktop": self._page("desktop.html")
+            elif self.path.startswith("/vs/"): self._editor_file(self.path[4:].split("?")[0])
+            elif self.path == "/neurons.js": self._page("neurons.js", "application/javascript")
+            elif self.path == "/blueprint.js": self._page("blueprint.js", "application/javascript")
+            elif self.path == "/bench.js": self._page("bench.js", "application/javascript")
+            elif self.path == "/sheet3d.js": self._page("sheet3d.js", "application/javascript")
+            elif self.path == "/sim.js": self._page("sim.js", "application/javascript")
+            elif self.path == "/api/workspace/state": self._send(200, self.application.workspace.state())
             elif self.path == "/" or self.path == "/index.html": self._static("index.html")
             elif self.path.startswith("/assets/"): self._static(self.path.lstrip("/"))
             else: self._send(404, {"error": "Not found"})
@@ -68,6 +88,21 @@ class _Handler(BaseHTTPRequestHandler):
             except OSError:
                 pass
             self._send(400, {"error": str(error)})
+
+    def _editor_file(self, relative: str) -> None:
+        """The code editor from VS Code (Monaco), kept with MARS so it works with no internet."""
+        root = (Path(__file__).resolve().parents[1] / "workspace" / "vs").resolve()
+        candidate = (root / relative).resolve()
+        if root not in candidate.parents or not candidate.is_file():
+            self._send(404, {"error": "Not found"}); return
+        kind = {".js": "application/javascript", ".css": "text/css", ".ttf": "font/ttf"}.get(candidate.suffix, "text/plain")
+        encoded = candidate.read_bytes()
+        self.send_response(200)
+        self.send_header("Content-Type", kind)
+        self.send_header("Cache-Control", "max-age=86400")
+        self.send_header("Content-Length", str(len(encoded)))
+        self.end_headers()
+        self.wfile.write(encoded)
 
     def _static(self, relative: str) -> None:
         bundle_root = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[2]))
@@ -83,7 +118,15 @@ class _Handler(BaseHTTPRequestHandler):
             self._send(403, {"error": "Forbidden"}); return
         try:
             body = self._body()
-            if self.path == "/api/chat": result = self.application.chat(body.get("message", ""))
+            if self.path.startswith("/api/workspace/"):
+                # A custom header means no other web page can send this unnoticed.
+                if self.headers.get("X-MARS") != "1":
+                    self._send(403, {"error": "Forbidden"}); return
+                try:
+                    result = self.application.workspace.api(self.path.rsplit("/", 1)[1], body)
+                except OSError as error:
+                    raise RuntimeError(str(error)) from error
+            elif self.path == "/api/chat": result = self.application.chat(body.get("message", ""))
             elif self.path == "/api/chat/stream":
                 self.send_response(200); self.send_header("Content-Type", "text/event-stream; charset=utf-8"); self.send_header("Cache-Control", "no-cache"); self.send_header("Connection", "close"); self.end_headers()
                 sentence = ""

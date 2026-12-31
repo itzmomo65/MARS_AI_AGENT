@@ -7,15 +7,18 @@ call them, so text on a web page or screen cannot make MARS act.
 from datetime import datetime
 import json
 import re
+from urllib.parse import quote_plus
 from time import monotonic, sleep
 from typing import Callable
 import webbrowser
 from urllib.parse import quote, urlencode, urlparse
 
-from mars.assistant import apps, autostart, briefing, contacts, controls, convert, desktop, files, selfcheck, settings as owner_settings, vision, web, window, youtube
+from mars.assistant import apps, autostart, briefing, contacts, controls, convert, desktop, files, selfcheck, settings as owner_settings, vision, web, whatsapp, window, youtube
+from mars.assistant.pilot import Pilot
 from mars.assistant.reminders import Reminders, parse as parse_reminder
 from mars.intent import DesktopIntentRouter
 from mars.models import ChatRequest, Message, Role
+from mars.persona import FRIDAY, MARS
 
 YES = {"yes", "yes please", "confirm", "do it", "go ahead", "yes do it"}
 NO = {"no", "no thanks", "cancel", "don't", "stop"}
@@ -37,14 +40,35 @@ class Assistant:
         self._pending: tuple[Callable[[], str], float] | None = None
         self._control_until = 0.0
         self._queue: list[str] = []
+        self.pilot = Pilot(self)
+        self.who = ""  # Set while one of the two is named; otherwise whoever is listening.
+
+    def persona(self) -> str:
+        space = getattr(self.app, "workspace", None)
+        return self.who or ("friday" if space is not None and space.active() else "mars")
+
+    @staticmethod
+    def risky(name: str):
+        return RISKY_WORDS.search(name.casefold())
+
+    @staticmethod
+    def terminal(title: str):
+        return TERMINALS.search(title)
+
+    def wait_for_yes(self, action) -> None:
+        self._pending = (action, monotonic() + CONTROL_SECONDS)
 
     def handle(self, message: str, source: str) -> str | None:
         """Run a command and return the reply, or None for ordinary chat."""
+        if self.persona() == "friday":
+            return self._as_friday(message, source)
         action = self.parse(message, source)
         if action is None:
             action = self._chain(message, source)
         if action is None:
             action = self._misheard(message, source)
+        if action is None:
+            action = self._errand(message)
         if action is None:
             self._pending = None  # A new topic drops any unanswered question.
             self._queue = []
@@ -53,6 +77,103 @@ class Assistant:
             return action()
         except (RuntimeError, ValueError, OSError) as error:
             return f"I couldn't do that: {error}"
+
+    # -- FRIDAY stays inside her own desktop -------------------------------------
+    def friday_command(self, message: str):
+        """The things FRIDAY can do on her own desktop, or None."""
+        space = getattr(self.app, "workspace", None)
+        if space is None or getattr(space, "desktop", None) is None:
+            return None
+        original = re.sub(rf"^(?:{FILLER})+", "", message.strip(" .!?\"'"), flags=re.I).rstrip(" .!?")
+        text = " ".join(original.casefold().replace(",", " ").split())
+        if space.pilot.busy and text in {"stop", "stop it", "stop pilot", "cancel", "cancel it"}:
+            return space.pilot.stop
+        if text in {"pilot mode", "start pilot mode", "autopilot"}:
+            return lambda: "Ready, Boss. Say pilot, then what to do on my desktop."
+        task = re.fullmatch(r"(?:(?:start|use) )?(?:pilot mode|pilot|auto ?pilot|take over and)(?: to|,|:)? (.+)", original, re.I | re.S)
+        if task:
+            return lambda: space.pilot.start(task[1])
+        if text in {"open browser", "open the browser", "open chrome", "open edge", "open google"}:
+            return lambda: space.browse("https://www.google.com")
+        if video := re.fullmatch(r"(?:play (.+?) on (?:youtube|yt)|(?:search (?:youtube|yt) for|youtube) (.+))", text):
+            return lambda: space.browse("https://www.youtube.com/results?search_query=" + quote_plus(video[1] or video[2]))
+        if text in {"open youtube", "open yt"}:
+            return lambda: space.browse("https://www.youtube.com")
+        if found := re.fullmatch(r"(?:search(?: the web| online| google)? for|google|browse(?: to)?) (.+)", original, re.I):
+            return lambda: space.browse(found[1])
+        if found := re.fullmatch(r"(?:open|go to|visit) ((?:https?://)?(?:[\w-]+\.)+[a-z]{2,}(?:/\S*)?)", original, re.I):
+            return lambda: space.browse(found[1])
+        return None
+
+    def friday_answer(self, message: str) -> str | None:
+        """Only what needs exact words: her question's yes or no, the time and reminders."""
+        text = " ".join(message.casefold().strip(" .!?\"'").replace(",", " ").split())
+        action = None
+        if self._pending and monotonic() < self._pending[1] and text in YES | NO:
+            action = self._confirmed if text in YES else self._cancel
+        action = action or self._briefing(text) or self._reminder(text)
+        if action is None:
+            return None
+        try:
+            return action()
+        except (RuntimeError, ValueError, OSError) as error:
+            return f"I couldn't do that: {error}"
+
+    def _as_friday(self, message: str, source: str) -> str | None:
+        """Her own desktop, reminders and information. The rest of Windows belongs to MARS."""
+        text = " ".join(message.casefold().strip(" .!?\"'").replace(",", " ").split())
+        original = message.strip(" .!?\"'")
+        action = None
+        if self._pending and monotonic() < self._pending[1] and text in YES | NO:
+            action = self._confirmed if text in YES else self._cancel
+        action = action or self.friday_command(message) or self._buddies(text) or self._workspace(text) \
+            or self._briefing(text) or self._reminder(text)
+        if action is None and any(probe() is not None for probe in (
+                lambda: self._pilot(text, original), lambda: self._control_mode(text), lambda: self._pc(text),
+                lambda: self._screen(text, original), lambda: self._files(text), lambda: self._app(text),
+                lambda: self._site(text), lambda: self._unclear(text))) and not text.startswith(("what", "read", "describe")):
+            action = lambda: "That is outside my desktop, Boss. Ask MARS: say MARS, then what you want."
+        if action is None:
+            self._pending = None
+            return None
+        try:
+            return action()
+        except (RuntimeError, ValueError, OSError) as error:
+            return f"I couldn't do that: {error}"
+
+    def _errand(self, message: str):
+        """'open the store and look for a mouse' has no fixed command, so pilot mode takes it."""
+        goal = re.sub(rf"^(?:{FILLER})+", "", message.strip(" .!?"), flags=re.I)
+        if not re.fullmatch(r"(?:open|go to|launch) .{2,60}? (?:and then|and|then) .{3,300}", goal, re.I | re.S):
+            return None
+        return lambda: self.pilot.start(goal, self.persona())
+
+    def _pilot(self, text, original):
+        if self.pilot.busy and text in {"stop", "stop it", "stop pilot", "stop pilot mode", "stop the task", "cancel", "cancel it"}:
+            return self.pilot.stop
+        if text in {"pilot mode", "start pilot mode", "autopilot"}:
+            return lambda: "Ready, Boss. Say pilot, then the task."
+        task = re.fullmatch(r"(?:(?:start|use) )?(?:pilot mode|pilot|auto ?pilot|take over and)(?: to|,|:)? (.+)", original, flags=re.I | re.S)
+        if task:
+            return lambda: self.pilot.start(task[1], self.persona())
+        return None
+
+    def _buddies(self, text):
+        if not re.fullmatch(r"introduce yourselves|talk to each other|say (?:hi|hello) to (?:friday|mars)|(?:how are|what about) you two", text):
+            return None
+
+        def act() -> str:
+            try:
+                reply = self._ask(f"Write four short spoken lines of friendly banter between two buddies, for the request "
+                                  f"'{text}'. Start every line with MARS: or FRIDAY: and nothing else.", f"{MARS}\n{FRIDAY}")
+            except (RuntimeError, ValueError, OSError):
+                reply = ""
+            said = [line.strip() for line in reply.splitlines() if re.match(r"\s*(?:MARS|FRIDAY):", line)]
+            return "\n".join(said[:6]) or ("MARS: Boss, meet FRIDAY. She builds things and then blames my laptop.\n"
+                                           "FRIDAY: Only when it is true. I am glad to have him, Boss.\n"
+                                           "MARS: And I am glad to have her. Do not tell her I said that.")
+
+        return act
 
     def _misheard(self, message: str, source: str):
         """'on that Notepad and type hi' is 'open Notepad and type hi' heard wrongly."""
@@ -90,7 +211,7 @@ class Assistant:
             if text in NO:
                 return self._cancel
         exact = message.casefold().strip(" .!?") == text  # Untouched commands keep their original route.
-        return (self._control_mode(text) or self._system(text) or self._steps(text, original, source)
+        return (self._pilot(text, original) or self._buddies(text) or self._workspace(text) or self._control_mode(text) or self._system(text) or self._steps(text, original, source)
                 or self._messages(text, original) or self._briefing(text) or self._special(text, exact) or self._reminder(text) or self._pc(text) or self._screen(text, original)
                 or self._files(text) or self._youtube(text) or self._app(text) or self._site(text)
                 or self._web(text, original) or self._unclear(text))
@@ -108,7 +229,9 @@ class Assistant:
             opened = first()
             sleep(3)  # Give the new window time to appear.
             second = self.parse(match[2], source)
-            return f"{opened} {second()}" if second else opened
+            if second:
+                return f"{opened} {second()}"
+            return f"{opened} {self.pilot.start(message.strip(), self.persona())}"
 
         return act
 
@@ -137,9 +260,44 @@ class Assistant:
         return f"{reply} {self._run_queue('voice')}".strip() if self._queue else reply
 
     def _cancel(self) -> str:
+        if self.pilot.busy:
+            self.pilot.stop()
         self._pending = None
         self._queue = []
         return "Cancelled."
+
+    # -- the FRIDAY workspace -------------------------------------------------
+    def _workspace(self, text):
+        space = getattr(self.app, "workspace", None)
+        if re.fullmatch(r"(?:open|start|launch|show)(?: the| my)? (?:friday(?:'s)?(?: desktop| taskbar)?|desktop mode)", text):
+            return space.open_desktop
+        if re.fullmatch(r"(?:(?:go )?back to windows|close (?:the )?(?:friday|desktop mode|friday desktop))", text):
+            return space.close_desktop
+        desk = getattr(space, "desktop", None)
+        if desk is not None:
+            if re.fullmatch(r"(?:what are|list|show|tell me)(?: all)?(?: of)? my projects|what projects (?:do i have|have i made)", text):
+                return lambda: ("Your projects: " + ", ".join(p["name"] for p in desk.projects()[:12]) + "."
+                                if desk.projects() else "You have no projects yet.")
+            if re.fullmatch(r"what (?:did i|did we|have i|have we) (?:work(?:ed)? on|do(?:ne)?|make|made|build|built)(?: today| recently| lately| so far)?", text):
+                def recall() -> str:
+                    rows = desk.history(60)
+                    if "today" in text:
+                        rows = [r for r in rows if r["when"].startswith(f"{datetime.now():%Y-%m-%d}")]
+                    return ("Latest first: " + "; ".join(r["what"] for r in rows[:5])) if rows else "I have nothing noted yet."
+
+                return recall
+            wanted = re.fullmatch(r"(?:open|show)(?: me)?(?: my| the)? (.+?) project(?: folder)?|(?:open|show) (?:my |the )?project (.+)", text)
+            if wanted:
+                project = desk.find_project(wanted[1] or wanted[2])
+                if project and not space.active():
+                    return lambda: desk.open_in_windows(project["path"])
+                if not project:
+                    return lambda: f"I have no project called {wanted[1] or wanted[2]}."
+        if re.fullmatch(r"(?:open|start|launch|enter)(?: the| my)? work ?(?:space|place)", text):
+            return lambda: self.app.workspace.open()
+        if re.fullmatch(r"(?:close|exit|leave)(?: the| my)? work ?(?:space|place)", text):
+            return lambda: self.app.workspace.close()
+        return None
 
     # -- startup and self check ---------------------------------------------
     def _system(self, text):
@@ -183,7 +341,7 @@ class Assistant:
         """A step may never answer a question, nest a plan or change startup."""
         words = step.casefold().strip(" .!?")
         return not (words in YES | NO or words.startswith(("do this", "do a task", "run a task", "start with windows",
-                                                             "start control", "control mode")))
+                                                             "start control", "control mode", "pilot", "autopilot", "start pilot", "take over")))
 
     def _plan(self, goal: str, source: str) -> str:
         reply = self._ask(
@@ -246,6 +404,9 @@ class Assistant:
         kind = r"(?:send |write |draft )?(?:a |an )?"
         chat = re.fullmatch(kind + r"(?:whatsapp(?: message)?|message)(?: to)? (.+?)[,]? (?:saying|that says)[,:]? (.+)", original, flags=re.I | re.S)
         mail = re.fullmatch(kind + r"(?:e-?mail|mail)(?: to)? (.+?)[,]? (?:saying|that says|about)[,:]? (.+)", original, flags=re.I | re.S)
+        said = self._whatsapp_words(original)
+        if said and not (chat or mail):
+            return lambda: self._whatsapp(*said)
         match = mail or chat
         if not match:
             return None
@@ -255,7 +416,12 @@ class Assistant:
         def draft() -> str:
             # Entries typed into the settings file win over the exported ones.
             people = {**contacts.load(), **owner_settings.load(self.settings_path)["contacts"]}
-            person, address = contacts.find(name, people, field)
+            try:
+                person, address = contacts.find(name, people, field)
+            except (RuntimeError, ValueError):
+                if mail:
+                    raise
+                return self._whatsapp(name, body)  # Not in the saved contacts: look in WhatsApp itself.
             if mail:
                 url = "https://mail.google.com/mail/?" + urlencode({"view": "cm", "fs": "1", "to": address, "su": body[:60], "body": body})
                 if not webbrowser.open_new_tab(url):
@@ -265,6 +431,24 @@ class Assistant:
             return f"Draft for {person} is open. Check it, then say send it."
 
         return draft
+
+    @staticmethod
+    def _whatsapp_words(original: str) -> tuple[str, str] | None:
+        """(name, message) from the ways people ask for a WhatsApp message."""
+        tell = r"(?:send|say|type|message|tell)(?: (?:him|her|them))?(?: (?:a |the )?message)?(?: saying| that says)?[,:]?"
+        for pattern in (rf"(?:open whatsapp(?: and)? )?(?:search|find)(?: for)? (.+?) (?:on|in) whatsapp(?: and)? {tell} (.+)",
+                        rf"(?:open|on|go to) whatsapp(?: and)?[,]? (?:search|find)(?: for)? (.+?) (?:and )?{tell} (.+)",
+                        r"whatsapp (?!message\b)(.+?) (?:saying|that says|that)[,:]? (.+)"):
+            if found := re.fullmatch(pattern, original, flags=re.I | re.S):
+                return found[1].strip(" ,"), found[2].strip()
+        if found := re.fullmatch(r"send (?!(?:a |the )?(?:whatsapp|message)\b)(.+?) to (.+?) (?:on|in|through) whatsapp", original, flags=re.I | re.S):
+            return found[2].strip(), found[1].strip()
+        return None
+
+    def _whatsapp(self, name: str, body: str) -> str:
+        handle, chat = whatsapp.draft(name, body)
+        self.wait_for_yes(lambda: desktop.interact(handle, "keys", "{ENTER}") and "Sent.")
+        return f"I typed it in the chat with {chat}: {body}. Should I send it? Say yes or no."
 
     # -- briefing -------------------------------------------------------------
     def _briefing(self, text):
@@ -424,11 +608,16 @@ class Assistant:
         return act
 
     # -- files -------------------------------------------------------------
+    def _folders(self) -> list:
+        approved = owner_settings.load(self.settings_path)["folders"]
+        desk = getattr(getattr(self.app, "workspace", None), "desktop", None)
+        return ([desk.home / "Projects", desk.home / "Files"] if desk else []) + approved
+
     def _files(self, text):
         change = re.fullmatch(r"convert (?:the |my )?(?:file )?(.+?) (?:to|into) (?:a )?(pdf|word|docx|text|txt)(?: file)?", text)
         if change:
             def do() -> str:
-                found = files.find(owner_settings.load(self.settings_path)["folders"], change[1])
+                found = files.find(self._folders(), change[1])
                 usable = [p for p in found if p.suffix.casefold() != {"word": ".docx", "text": ".txt"}.get(change[2], "." + change[2])]
                 if not usable:
                     return f"I found no file matching {change[1]} to convert."
@@ -441,7 +630,7 @@ class Assistant:
         verb, wanted = match.groups()
 
         def act() -> str:
-            found = files.find(owner_settings.load(self.settings_path)["folders"], wanted)
+            found = files.find(self._folders(), wanted)
             if not found:
                 return f"I found no file matching {wanted} in your approved folders."
             path = found[0]

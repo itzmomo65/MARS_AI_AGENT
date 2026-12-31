@@ -40,3 +40,7 @@ mars-settings.json
 mars-settings.old.json
 contacts.csv
 mars/data-path-package-output/
+
+# Rust build output
+src-tauri/target/
+src-tauri/gen/

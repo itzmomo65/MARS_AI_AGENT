@@ -1,0 +1,1 @@
+/api/voice/status: ConnectionAbortedError: [WinError 10053] An established connection was aborted by the software in your host machine

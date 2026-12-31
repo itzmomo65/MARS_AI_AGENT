@@ -4,6 +4,7 @@ from enum import StrEnum
 import logging
 import os
 from threading import Event, Thread
+from time import monotonic
 
 from mars.voice.interfaces import AudioChunk, MicrophoneState
 from mars.voice.pipeline import VoicePipeline, VoicePipelineError
@@ -35,9 +36,12 @@ class HandsFreeVoiceService:
         self.last_error_stage: str | None = None
         self.owner_verified = False
         self.partial_text = ""
+        self.heard, self.heard_at = "", 0.0  # The last finished sentence, for the subtitle.
+        self.talked_since = lambda began: False  # The app says when it has been speaking.
         self.wake_report = ""
         self._preview: Thread | None = None
         self._stop, self._thread = Event(), None
+        self.workspace = None  # While its page is open, no wake word is needed.
 
     def start(self) -> None:
         if self.state == HandsFreeState.LISTENING:
@@ -140,7 +144,35 @@ class HandsFreeVoiceService:
         self._preview = Thread(target=work, name="mars-live-words", daemon=True)
         self._preview.start()
 
-    def _record(self, timeout: float, *, end_silence: float, min_seconds: float = 0.0, live: bool = False):
+    def _friday(self) -> bool:
+        return self.workspace is not None and self.workspace.listening()
+
+    def _friday_turn(self) -> None:
+        """One spoken request inside the workspace."""
+        space = self.workspace
+        if space.speaking_now():
+            self._stop.wait(0.2)  # Never listen to FRIDAY's own voice.
+            return
+        self.owner_verified, self.state = True, HandsFreeState.ACTIVE_CONVERSATION
+        self.partial_text = ""
+        began = monotonic()
+        audio = self._record(5.0, end_silence=self.pipeline.silence_timeout, live=True, until=lambda: not self._friday())
+        if audio is None or not self._friday() or space.speaking_now() or space.spoke_at > began or self.talked_since(began):
+            self.partial_text = ""
+            return
+        self.state = HandsFreeState.TRANSCRIBING
+        text = self.pipeline.stt.transcribe(audio).strip()
+        self.partial_text = ""
+        self.state = HandsFreeState.ACTIVE_CONVERSATION
+        if len(text.strip(" .!?")) < 2 or text.casefold().strip(" .!?") in {"thank you", "you", "thanks for watching"}:
+            return  # What the speech model tends to "hear" in background noise.
+        self.pipeline.last_transcription = text
+        self.heard, self.heard_at = text, monotonic()
+        if text.casefold().strip(" .!?") in {"go to sleep", "stand by", "stop listening", "sleep"}:
+            space.muted = True
+        self.process_active_command(text)
+
+    def _record(self, timeout: float, *, end_silence: float, min_seconds: float = 0.0, live: bool = False, until=None):
         microphone = self.pipeline.microphone
         microphone.start()
         try:
@@ -148,7 +180,7 @@ class HandsFreeVoiceService:
             if not callable(phrase) or os.getenv("MARS_VOICE_FIXED_RECORDING") == "1":
                 return microphone.capture(min_seconds or timeout)
             on_partial = self._show_partial if live and self._live_words_enabled() else None
-            return phrase(timeout, end_silence=end_silence, min_seconds=min_seconds, on_partial=on_partial, should_stop=self._stop.is_set)
+            return phrase(timeout, end_silence=end_silence, min_seconds=min_seconds, on_partial=on_partial, should_stop=lambda: self._stop.is_set() or bool(until and until()))
         finally:
             microphone.stop()
             if self._preview is not None:
@@ -190,17 +222,24 @@ class HandsFreeVoiceService:
         self.warm_up()
         while not self._stop.is_set():
             try:
+                if self._friday():
+                    self._friday_turn()
+                    continue
                 self.state = HandsFreeState.LISTENING
-                wake_audio = self._record(max(5.0, self.listen_seconds), end_silence=0.5, min_seconds=self.listen_seconds)
+                wake_audio = self._record(max(5.0, self.listen_seconds), end_silence=0.5, min_seconds=self.listen_seconds, until=self._friday)
+                if self._friday():
+                    continue
                 if wake_audio is None or not self.process_wake_sample(wake_audio):
                     continue
                 self.owner_verified = True
                 self.state = HandsFreeState.ACTIVE_CONVERSATION
                 self.pipeline.tts.speak("Yes, Boss. I'm listening.")
-                while not self._stop.is_set() and self.state == HandsFreeState.ACTIVE_CONVERSATION:
+                while not self._stop.is_set() and self.state == HandsFreeState.ACTIVE_CONVERSATION and not self._friday():
                     self.partial_text = ""
+                    began = monotonic()
                     command = self._record(self.pipeline.speech_timeout, end_silence=self.pipeline.silence_timeout, live=True)
-                    if command is None:
+                    if command is None or self.talked_since(began):
+                        self.partial_text = ""
                         continue
                     self.state = HandsFreeState.TRANSCRIBING
                     try:
@@ -216,6 +255,7 @@ class HandsFreeVoiceService:
                         self.partial_text = ""
                         continue
                     # Keep the words visible until the history shows them.
+                    self.heard, self.heard_at = text, monotonic()
                     self.partial_text = ""
                     self.process_active_command(text)
                     if self.state == HandsFreeState.READY:

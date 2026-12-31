@@ -114,6 +114,15 @@ class Reminders:
             self._save()
             return count
 
+    def remove(self, words: str) -> int:
+        """Drop the reminders whose words include these."""
+        wanted = words.casefold().strip()
+        with self._lock:
+            kept = [item for item in self.items if not wanted or wanted not in item[1].casefold()]
+            count, self.items = len(self.items) - len(kept), kept
+            self._save()
+            return count
+
     def take_due(self, now: datetime) -> list[str]:
         with self._lock:
             due = [text for when, text in sorted(self.items) if when <= now]

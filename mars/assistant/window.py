@@ -6,7 +6,7 @@ from threading import Thread
 from time import sleep
 
 # Overlays such as Alt+Tab are not windows anyone can type into.
-SHELL = {"", "MARS", "Program Manager", "Task Switching", "Task View", "Search", "Start", "Snipping Tool Overlay",
+SHELL = {"", "MARS", "FRIDAY workspace", "Program Manager", "Task Switching", "Task View", "Search", "Start", "Snipping Tool Overlay",
          "Notification Center", "Quick settings", "System tray overflow window."}
 _last: tuple[int, str] | None = None
 
