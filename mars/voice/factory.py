@@ -4,7 +4,8 @@ from typing import Callable
 
 from mars.config import Settings
 from mars.voice.interfaces import MockSpeechToText, MockTextToSpeech, SimpleWakeWordDetector, TranscriptionWakeWordDetector
-from mars.voice.local import FasterWhisperSpeechToText, PiperTextToSpeech, SoundDeviceMicrophone, WindowsLocalTextToSpeech
+from mars.voice.local import FasterWhisperSpeechToText, PiperTextToSpeech, SoundDeviceMicrophone
+from mars.voice.personas import PersonaVoice
 from mars.voice.pipeline import VoicePipeline
 from mars.voice.spotter import SpottedWakeWordDetector
 
@@ -25,7 +26,7 @@ def create_voice_pipeline(settings: Settings, on_text: Callable[[str], str]) -> 
     if settings.tts_provider == "mock_tts":
         tts = MockTextToSpeech()
     elif settings.tts_provider == "local":
-        tts = WindowsLocalTextToSpeech(settings.tts_voice)
+        tts = PersonaVoice(settings.tts_voice)
     elif settings.tts_provider == "piper":
         tts = PiperTextToSpeech()
     else:

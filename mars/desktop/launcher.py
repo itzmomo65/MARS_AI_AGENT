@@ -11,10 +11,12 @@ from urllib.request import urlopen
 import webbrowser
 import os
 import sys
+from time import sleep
 
 from mars.desktop.application import create_application
 from mars.desktop.server import create_server
 from mars.desktop import tray
+from mars.workspace.desktop import default_home
 from mars.assistant import window
 from mars.voice import HandsFreeVoiceService, VoicePipelineError, create_speaker_verifier, create_voice_pipeline
 from mars.voice.local import FasterWhisperSpeechToText, SoundDeviceMicrophone, WindowsLocalTextToSpeech
@@ -36,6 +38,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--tts-diagnostic", action="store_true", help="Write safe packaged Windows TTS diagnostics, then exit")
     parser.add_argument("--tray", action="store_true", help="Run from the notification area without a window")
+    parser.add_argument("--shell", action="store_true", help="Run behind the MARS app window (src-tauri)")
     args = parser.parse_args(argv)
     _log_to_file()
     background_mutex = None
@@ -49,6 +52,12 @@ def main(argv: list[str] | None = None) -> int:
     thread = Thread(target=server.serve_forever, name="mars-loopback-api", daemon=True)
     thread.start()
     url = f"http://127.0.0.1:{server.server_address[1]}/"
+    application.workspace.url = url
+    if not (args.smoke_test or args.voice_smoke_test or args.speak_demo is not None or args.tts_diagnostic):
+        try:
+            application.workspace.use_home(default_home())
+        except (OSError, RuntimeError) as error:
+            logging.getLogger(__name__).warning("FRIDAY desktop folder is unavailable: %s", error)
     try:
         if args.smoke_test:
             # Frozen voice builds may spend several seconds initializing the
@@ -116,20 +125,35 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         application.assistant.reminders.start(application.announce)
         window.watch()
-        hands_free = None
-        if args.hands_free or application.settings.hands_free_enabled:
-            settings = replace(application.settings, hands_free_enabled=True, voice_enabled=True)
-            application.settings = settings
-            try:
-                pipeline = create_voice_pipeline(settings, lambda text: application.chat(text, speak=False, source="voice")["message"])
-                verifier = create_speaker_verifier(settings.speaker_profile_path, threshold=settings.speaker_verification_threshold, model=settings.speaker_model)  # type: ignore[arg-type]
-                hands_free = HandsFreeVoiceService(pipeline, verifier, enabled=True, listen_seconds=settings.hands_free_listen_seconds)
-                hands_free.start()
-                application.hands_free_service = hands_free
-            except (ValueError, RuntimeError, VoicePipelineError) as error:
-                # Startup remains visible and removable even on a machine that
-                # has not installed the explicitly optional local voice stack.
-                application.hands_free_error = str(error)
+        voice: list = []
+
+        def start_voice() -> None:
+            if args.hands_free or application.settings.hands_free_enabled:
+                settings = replace(application.settings, hands_free_enabled=True, voice_enabled=True)
+                application.settings = settings
+                try:
+                    pipeline = create_voice_pipeline(settings, lambda text: application.chat(text, speak=False, source="voice")["message"])
+                    application.set_voice(pipeline)
+                    verifier = create_speaker_verifier(settings.speaker_profile_path, threshold=settings.speaker_verification_threshold, model=settings.speaker_model)  # type: ignore[arg-type]
+                    hands_free = HandsFreeVoiceService(pipeline, verifier, enabled=True, listen_seconds=settings.hands_free_listen_seconds)
+                    hands_free.workspace = application.workspace
+                    hands_free.talked_since = application.talked_since
+                    hands_free.start()
+                    application.hands_free_service = hands_free
+                    voice.append(hands_free)
+                except (ValueError, RuntimeError, VoicePipelineError) as error:
+                    # Startup remains visible and removable even on a machine that
+                    # has not installed the explicitly optional local voice stack.
+                    application.hands_free_error = str(error)
+
+        if args.shell:
+            # The window appears at once; the voice models load behind it.
+            Thread(target=start_voice, name="mars-voice-start", daemon=True).start()
+        else:
+            start_voice()
+        if args.shell:
+            _serve_shell(application, url)
+            return 0
         if args.tray:
             shutdown_event = Event()
             application.background_shutdown_event = shutdown_event
@@ -154,12 +178,98 @@ def main(argv: list[str] | None = None) -> int:
             input("MARS is open in your browser. Press Enter to stop it. ")
         else:
             webview.create_window("MARS", url, width=1200, height=800, min_size=(900, 600))
+            application.workspace.window = _workspace_window(webview, application.workspace)
             webview.start()
     finally:
-        if 'hands_free' in locals() and hands_free is not None: hands_free.stop()
+        for service in locals().get('voice', []):
+            service.stop()
         server.shutdown(); server.server_close()
         _release_background_mutex(background_mutex)
     return 0
+
+
+def _serve_shell(application, url: str, lines=None) -> None:
+    """Tell the app window which pages to show, until it closes our input."""
+    application.workspace.window = lambda page: print(f"MARS_OPEN={page}", flush=True)
+    application.workspace.window_close = lambda: print("MARS_CLOSE=friday", flush=True)
+    application.workspace.native_browser = lambda order: print(f"MARS_BROWSER={json.dumps(order)}", flush=True)
+    print(f"MARS_URL={url}", flush=True)
+    for line in (lines if lines is not None else _shell_input()):
+        if line.strip() == "closed friday":
+            application.workspace.close()
+        elif line.startswith("web "):
+            application.workspace.web_answer(line[4:].strip())
+        elif line.startswith("browsed "):
+            application.workspace.browsed = line[8:].strip()  # "tab address"
+
+
+def _shell_input():
+    """Lines from the app window, until it closes the pipe.
+
+    On Windows a thread that waits inside a read of standard input can freeze
+    other threads that load libraries or start programs (the voice models do).
+    So look whether something has arrived, and only then read it.
+    """
+    if os.name != "nt":
+        yield from sys.stdin
+        return
+    import ctypes
+    import msvcrt
+    from ctypes import wintypes
+
+    peek = ctypes.WinDLL("kernel32", use_last_error=True).PeekNamedPipe
+    peek.argtypes = [wintypes.HANDLE, wintypes.LPVOID, wintypes.DWORD, wintypes.LPVOID, ctypes.POINTER(wintypes.DWORD), wintypes.LPVOID]
+    peek.restype = wintypes.BOOL
+    number = sys.stdin.fileno()
+    yield from _pipe_lines(number, lambda: _waiting(peek, msvcrt.get_osfhandle(number), wintypes.DWORD(), ctypes.byref))
+
+
+def _waiting(peek, handle, count, reference) -> int | None:
+    """How many bytes are ready, or None once the other end has closed."""
+    return count.value if peek(handle, None, 0, None, reference(count), None) else None
+
+
+def _pipe_lines(number: int, waiting, pause: float = 0.2):
+    held = b""
+    while (ready := waiting()) is not None:
+        if not ready:
+            sleep(pause)
+            continue
+        chunk = os.read(number, ready)
+        if not chunk:
+            return
+        *whole, held = (held + chunk).split(b"\n")
+        for line in whole:
+            yield line.decode("utf-8", errors="replace")
+
+
+def _workspace_window(webview, workspace):
+    """Open FRIDAY in a second window of the desktop app, or bring it forward."""
+    opened: list = []
+
+    def closed() -> None:
+        opened.clear()
+        workspace.close()  # No window, so no listening without the wake word.
+
+    def shut() -> None:
+        if opened:
+            opened[0].destroy()
+
+    workspace.window_close = shut
+
+    def show(url: str) -> None:
+        desk = url.endswith("/desktop")
+        if opened:
+            if desk:
+                opened[0].load_url(url)
+            opened[0].restore()
+            opened[0].show()
+            return
+        window = webview.create_window("FRIDAY workspace", url, width=1400, height=860, min_size=(1000, 650), text_select=True, fullscreen=desk)
+        window.events.closed += closed
+        opened.append(window)
+
+    return show
 
 
 def _log_to_file() -> None:

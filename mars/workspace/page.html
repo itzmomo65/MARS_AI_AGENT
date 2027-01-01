@@ -1,0 +1,974 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FRIDAY workspace</title>
+<style>
+*{box-sizing:border-box}[hidden]{display:none!important}
+/* Themes change colours, shape, type and the code colours. */
+body{color-scheme:dark;--bg:#030304;--b1:#ffffff1c;--b2:#8a8f9c22;--b3:#ffffff10;--text:#f7f7f9;--dim:#a3a6b0;--accent:#fff;--glass:#ffffff0d;--strong:#ffffff1c;--edge:#ffffff24;--field:#00000055;--radius:18px;--font:"Segoe UI Variable Display","Segoe UI",system-ui,sans-serif;
+  --k:#d9b8ff;--s:#b9efb0;--c:#7d818c;--t:#9fd4ff;--n:#ffc59a;--add:#2ecc7126;--del:#ff4d5e2b;--code:#000000a6}
+body[data-theme=aurora]{--bg:#07040f;--b1:#7b3cff66;--b2:#00d5c855;--b3:#ff3ea555;--accent:#d6b8ff;--edge:#c9a7ff40;--radius:24px;--k:#ff8fd0;--s:#7ff5d8;--t:#b8a1ff;--n:#ffd27f}
+body[data-theme=ember]{--bg:#0b0502;--b1:#ff6a0055;--b2:#c8102e44;--b3:#ffc40033;--accent:#ffb454;--glass:#ff8a1f0f;--edge:#ffb45442;--radius:6px;--font:"Cascadia Code",Consolas,monospace;--k:#ff8a5c;--s:#ffd479;--t:#ffb454;--n:#ff6b6b;--c:#8d7464}
+body[data-theme=emerald]{--bg:#010a07;--b1:#00c27a48;--b2:#0a7d8c44;--b3:#b6ff6b22;--accent:#6df5b5;--glass:#3dffb00b;--edge:#6df5b538;--radius:14px;--k:#6df5b5;--s:#e2ff8f;--t:#63d8e6;--n:#ffd27f;--c:#5f8577}
+body[data-theme=rose]{--bg:#0d0409;--b1:#ff4f8b55;--b2:#8a4bff3d;--b3:#ffb3a144;--accent:#ff9ec4;--glass:#ffc1da10;--edge:#ff9ec44a;--radius:28px;--k:#ff9ec4;--s:#ffd1b0;--t:#c9a9ff;--n:#ffe08a;--c:#8f7280}
+body[data-theme=pearl]{color-scheme:light;--bg:#e8eaf1;--b1:#b9a8ff88;--b2:#9fe3ff88;--b3:#ffc4d888;--text:#12141b;--dim:#555b6b;--accent:#2b2f3d;--glass:#ffffff80;--strong:#ffffffd0;--edge:#ffffffe6;--field:#ffffffa6;--code:#ffffffc7;--k:#7a2fc2;--s:#1c7a3c;--c:#8a8f9c;--t:#1661b8;--n:#b4520e;--add:#1faa5a2e;--del:#e0304a2b}
+body{margin:0;height:100vh;overflow:hidden;background:var(--bg);color:var(--text);font:13px/1.5 var(--font);transition:background .6s}
+body::before{content:"";position:fixed;inset:-25%;z-index:-1;background:radial-gradient(38% 42% at 24% 28%,var(--b1),transparent 70%),radial-gradient(36% 40% at 78% 70%,var(--b2),transparent 70%),radial-gradient(30% 34% at 70% 18%,var(--b3),transparent 70%);animation:drift 24s ease-in-out infinite alternate}
+body.tiled::before{animation-play-state:paused}  /* A still background is much cheaper to blur. */
+@keyframes drift{to{transform:translate(5%,-4%) rotate(8deg) scale(1.08)}}
+.glass,.block,#modal>div{background:var(--glass);border:1px solid var(--edge);border-radius:var(--radius);backdrop-filter:blur(26px) saturate(1.5);-webkit-backdrop-filter:blur(26px) saturate(1.5);box-shadow:inset 0 1px 0 #ffffff26,0 14px 44px #0000004d}
+button{background:var(--glass);color:var(--text);border:1px solid var(--edge);border-radius:calc(var(--radius)*.55);padding:5px 12px;cursor:pointer;font:inherit;transition:background .2s,box-shadow .2s}
+button:hover{background:var(--strong);box-shadow:0 0 16px color-mix(in srgb,var(--accent) 35%,transparent)}button.main,button.on{background:var(--strong);border-color:var(--accent)}button:disabled{opacity:.35;cursor:default;box-shadow:none}
+input,textarea,select{background:var(--field);color:var(--text);border:1px solid var(--edge);border-radius:calc(var(--radius)*.55);padding:6px 10px;font:inherit;width:100%;min-width:0;outline:none}
+select option{background:#14151a;color:#fff}input:focus,textarea:focus,select:focus{border-color:var(--accent)}input[type=checkbox]{width:auto}input[type=range]{padding:0;accent-color:var(--accent)}
+h2{font-size:10px;margin:10px 0 2px;color:var(--dim);text-transform:uppercase;letter-spacing:2.5px}
+.row{display:flex;gap:6px;align-items:center;flex-wrap:wrap}.grow{flex:1;min-width:0}.muted{color:var(--dim);font-size:12px}
+.item{display:block;width:100%;text-align:left;margin-top:5px}.item.on{border-color:var(--accent);background:var(--strong)}
+#top{position:fixed;left:96px;right:200px;top:9px;display:flex;gap:16px;justify-content:center;font-size:10px;letter-spacing:2.5px;text-transform:uppercase;color:var(--dim);pointer-events:none;white-space:nowrap;overflow:hidden}
+#bar{position:fixed;left:96px;right:14px;bottom:12px;margin:auto;max-width:820px;display:flex;gap:6px;align-items:stretch;padding:7px;z-index:9000}
+#bar textarea{height:44px;resize:none}
+#heard{position:fixed;left:50%;transform:translateX(-50%);bottom:112px;max-width:min(760px,80vw);padding:8px 18px;border:1px solid var(--edge);border-radius:var(--radius);background:var(--field);backdrop-filter:blur(14px);font-size:17px;text-align:center;pointer-events:none;z-index:40}#heard.live{font-style:italic;color:var(--dim)}
+#caption{position:fixed;left:100px;right:14px;bottom:40px;z-index:9001;text-align:center;pointer-events:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--dim)}
+/* the neuron cloud: white when resting, the working agents' colours when busy */
+#cloud{position:fixed;left:12px;top:8px;width:96px;height:56px;pointer-events:none;z-index:0}
+#foot{position:fixed;left:8px;right:8px;bottom:8px;display:flex;align-items:flex-end;gap:8px;z-index:9000}
+#foot button{min-width:0;height:28px;display:flex;align-items:center;justify-content:center;text-align:center;line-height:1.15;font-size:10px;padding:0 2px;overflow:hidden}
+#term{flex:1;min-height:80px;overflow:auto;margin:0;padding:8px;background:#000;color:#d8f8d8;border-radius:8px;font:12px/1.45 Consolas,monospace;white-space:pre-wrap}
+#dock{display:flex;flex-direction:column;gap:4px;width:82px;flex:none}#agents{display:flex;flex:1;gap:4px;min-width:0}#agents button{flex:1 1 0}
+#dock button{text-transform:uppercase;letter-spacing:.5px}
+#agents i{display:none}#agents button{border-bottom:3px solid var(--c)}
+#agents .working{background:color-mix(in srgb,var(--c) 35%,transparent);box-shadow:0 0 14px var(--c)}#agents .failed{color:#ff8b8b}
+/* blocks: they share the free space and never cover each other */
+.block{position:fixed;display:flex;flex-direction:column;transition:left .35s,top .35s,width .35s,height .35s;animation:in .3s ease-out;z-index:10}
+@keyframes in{from{opacity:0;transform:scale(.95)}}
+.block>header{display:flex;align-items:center;gap:8px;padding:7px 8px 7px 14px;border-bottom:1px solid var(--edge);cursor:move;user-select:none;touch-action:none;font-size:10px;letter-spacing:3px;text-transform:uppercase}
+.block>header::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--tag,var(--accent));box-shadow:0 0 10px var(--tag,var(--accent))}
+.block>header span{flex:1;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}.block>header button{padding:0 8px}
+.block>.body{flex:1;min-height:0;display:flex;flex-direction:column;gap:6px;padding:10px;overflow:auto}
+.grip{position:absolute;touch-action:none;z-index:2}
+.grip.n,.grip.s{left:14px;right:14px;height:9px;cursor:ns-resize}.grip.e,.grip.w{top:14px;bottom:14px;width:9px;cursor:ew-resize}
+.grip.n{top:-4px}.grip.s{bottom:-4px}.grip.e{right:-4px}.grip.w{left:-4px}
+.grip.ne,.grip.nw,.grip.se,.grip.sw{width:16px;height:16px}.grip.ne{top:-5px;right:-5px;cursor:nesw-resize}.grip.sw{bottom:-5px;left:-5px;cursor:nesw-resize}.grip.nw{top:-5px;left:-5px;cursor:nwse-resize}.grip.se{bottom:-5px;right:-5px;cursor:nwse-resize}
+body.moving{user-select:none}body.moving iframe{pointer-events:none}body.moving .block,body.moving #hub{transition:none}
+.scroll{overflow:auto;flex:1;min-height:0}
+.msg{padding:8px 11px;border:1px solid var(--edge);background:var(--glass);border-radius:calc(var(--radius)*.6);margin-bottom:6px;white-space:pre-wrap;overflow-wrap:anywhere}.msg.you{background:var(--strong)}
+.who{font-size:10px;color:var(--dim);letter-spacing:2px;text-transform:uppercase}
+.dot{width:8px;height:8px;border-radius:50%;background:#7775;flex:none}
+.working>summary .dot{background:#ffc24b;box-shadow:0 0 8px #ffc24b}.done>summary .dot{background:#3ecf8e}.failed>summary .dot{background:#ff4d4d}
+#feed{flex:1;min-height:0;overflow:auto}
+.card{border:1px solid var(--edge);background:var(--glass);border-radius:calc(var(--radius)*.55);margin-bottom:5px;flex:none}
+.card>summary{display:flex;gap:8px;align-items:center;padding:6px 11px;list-style:none;cursor:pointer}
+.card pre{margin:0;padding:8px 11px;border-top:1px solid var(--edge);max-height:220px;overflow:auto;white-space:pre-wrap;font:11px/1.5 Consolas,monospace}
+.plus{color:var(--s)}.minus{color:#ff6b7a}
+#code,#log,.livecode{flex:1;min-height:60px;overflow:auto;background:var(--code);border:1px solid var(--edge);border-radius:calc(var(--radius)*.55);margin:0;font:12px/1.55 "Cascadia Code",Consolas,monospace}
+#log,.livecode{white-space:pre-wrap;padding:10px}
+.line{display:flex;white-space:pre;min-width:max-content}.line em{width:44px;flex:none;text-align:right;padding-right:10px;color:var(--c);opacity:.6;font-style:normal;user-select:none}
+.line.add{background:var(--add)}.line.del{background:var(--del);opacity:.85}
+.k{color:var(--k)}.s{color:var(--s)}.c{color:var(--c);font-style:italic}.t{color:var(--t)}.n{color:var(--n)}
+#editor{flex:1;min-height:60px;resize:none;font:12px/1.55 "Cascadia Code",Consolas,monospace;white-space:pre;tab-size:2;background:var(--code)}
+#frame{flex:1;min-height:0;width:100%;border:0;border-radius:calc(var(--radius)*.55);background:#fff}
+#empty{flex:1;display:grid;place-items:center;text-align:center;border:1px dashed var(--edge);border-radius:calc(var(--radius)*.55);padding:16px}
+#console{max-height:80px;overflow:auto;background:var(--del);border-radius:8px;padding:5px 9px;font:11px/1.5 Consolas,monospace;white-space:pre-wrap;flex:none}
+#modal{position:fixed;inset:0;background:#0006;display:grid;place-items:center;z-index:10000}
+#modal>div{background:color-mix(in srgb,var(--bg) 80%,transparent);padding:18px;width:min(430px,90vw);display:grid;gap:10px}
+#plans{position:fixed;right:12px;top:20px;display:flex;gap:8px;z-index:9100}#plans button{padding:6px 16px}
+#planner{position:fixed;left:50%;top:66px;transform:translateX(-50%);width:min(620px,92vw);max-height:calc(100vh - 190px);display:flex;flex-direction:column;gap:8px;padding:14px;z-index:9500}
+#planner[hidden]{display:none}#planner textarea{min-height:64px;resize:vertical;width:100%}#planner textarea.long{height:min(260px,38vh)}#planner select{flex:1}#planner h3{margin:0;font-size:14px}
+/* the editor: file tree, tabs and the chat beside the code */
+#tree{font:12px/1.9 "Cascadia Code",Consolas,monospace}
+#tree div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer;padding:0 6px;border-radius:6px}
+#tree div:hover{background:var(--glass)}#tree div.on{background:var(--strong)}#tree .dir{color:var(--t)}
+#tabs{display:flex;gap:2px;overflow-x:auto;flex:none;border-bottom:1px solid var(--edge);scrollbar-width:thin}
+#tabs span{display:flex;align-items:center;gap:7px;padding:4px 6px 4px 12px;cursor:pointer;white-space:nowrap;color:var(--dim);border-bottom:2px solid transparent;font-size:12px}
+#tabs span.on{color:var(--text);border-color:var(--accent);background:var(--glass)}#tabs button{border:0;background:none;padding:0 4px;box-shadow:none}
+#talk .msg{font-size:12.5px}#say{resize:none;height:62px;flex:none}
+#pending{background:var(--del);padding:7px 9px;border-radius:8px;flex:none}
+#ask{white-space:pre-wrap;max-height:50vh;overflow:auto}
+body.ide .block>header{cursor:default}
+/* VS Code shape: an icon bar, slim square panels, small buttons, a status line */
+#foot{left:54px}
+#dock{position:fixed;left:0;top:62px;bottom:0;width:48px;gap:2px;justify-content:flex-start;border-right:1px solid var(--edge);background:var(--field)}
+#foot #dock button{height:44px;width:100%;border:0;border-left:2px solid transparent;border-radius:0;background:none;box-shadow:none;opacity:.55}
+#foot #dock button:hover{opacity:1}#foot #dock button.on{opacity:1;border-left-color:var(--accent)}
+#dock svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+body.ide .block{border-radius:4px}body.ide .block>header{padding:3px 6px 3px 10px;letter-spacing:1.5px}body.ide .block>header::before{display:none}
+body.ide .block>header button{border:0;background:none}body.ide .block>.body{padding:6px;gap:4px}
+.block .body button{padding:2px 9px;font-size:11.5px;border-radius:4px}
+.ft{display:inline-block;width:20px;margin-right:4px;font:bold 9px/1 Consolas,monospace;text-align:center;color:var(--dim)}
+#tree{line-height:1.75}#root{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.5px}
+#monaco{flex:1;min-height:60px;border:1px solid var(--edge);border-radius:4px;overflow:hidden}
+#status{display:flex;gap:14px;font-size:11px;color:var(--dim);flex:none;white-space:nowrap;overflow:hidden}
+.panes{display:flex;gap:2px;flex:none}.panes button{border:0;background:none;border-bottom:2px solid transparent;border-radius:0;text-transform:uppercase;letter-spacing:1px}
+.panes button.on{border-color:var(--accent)}
+#paneterm{display:flex;flex-direction:column;gap:5px;flex:1;min-height:0}
+#problems,#output{flex:1;min-height:0;overflow:auto;margin:0;font:12px/1.6 Consolas,monospace;white-space:pre-wrap}
+#problems div{cursor:pointer;padding:1px 4px}#problems div:hover{background:var(--glass)}
+#quick{position:fixed;left:50%;top:70px;transform:translateX(-50%);width:min(520px,90vw);max-height:60vh;display:flex;flex-direction:column;gap:6px;padding:8px;z-index:9800;background:color-mix(in srgb,var(--bg) 85%,#fff 6%)}
+#quick #found{overflow:auto}#quick #found div{padding:4px 9px;cursor:pointer;border-radius:4px}#quick #found div.on,#quick #found div:hover{background:var(--strong)}
+.swatch{display:flex;gap:6px;align-items:center}.swatch i{width:11px;height:11px;border-radius:50%}
+@media(max-width:700px){#agents button{font-size:8px}}
+@media(prefers-reduced-motion:reduce){*,body::before{animation:none!important;transition:none!important}}
+</style></head><body data-theme="obsidian">
+<div id="top"><span id="loop"></span><span id="project"></span><span id="voice"></span></div>
+<canvas id="cloud" aria-hidden="true"></canvas>
+<div id="caption" aria-live="polite"></div>
+<div id="plans"><button id="bupgrade">Upgrade</button><button id="bmerge">Merge</button></div>
+<section id="planner" class="glass" aria-label="Upgrade or merge" hidden></section>
+<div id="foot"><nav id="dock" aria-label="Blocks"></nav><nav id="agents" aria-label="Agents"></nav></div>
+<div id="heard" class="glass" aria-live="polite" hidden></div>
+<div id="quick" class="glass" role="dialog" aria-label="Go to file" hidden><input id="qinput" placeholder="Go to file" aria-label="File name" spellcheck="false"><div id="found"></div></div>
+
+
+<div class="source" hidden>
+  <div data-block="activity" data-title="Activity"><div id="feed" aria-label="Activity"></div></div>
+  <div data-block="files" data-title="Explorer">
+    <div class="row"><span id="root" class="grow"></span><button id="newfile" title="New file. A name like backend/app.py also makes the folder">+</button><button id="rename" title="Rename or move">✎</button><button id="remove" title="Delete">🗑</button></div>
+    <div id="tree" class="scroll" aria-label="Files"></div>
+    <button id="vscode">Open in VS Code</button>
+  </div>
+  <div data-block="code" data-title="Code">
+    <div id="tabs" role="tablist"></div>
+    <div class="row"><span id="writing" class="muted grow"></span><button id="mcode" class="on">Code</button><button id="mdiff">Changes</button><button id="edit">Edit</button><button id="save" class="main" hidden>Save</button><button id="discard" hidden>Cancel</button><button id="undo">Undo</button><button id="skill">Save as skill</button></div>
+    <div id="code"></div><div id="monaco" hidden></div><textarea id="editor" spellcheck="false" hidden></textarea>
+    <div id="status"><span id="sproblems"></span><span class="grow"></span><span id="scursor"></span><span id="slanguage"></span></div>
+  </div>
+  <div data-block="chat" data-title="AI chat">
+    <div id="talk" class="scroll" aria-label="Chat about this project"></div>
+    <div id="pending" class="row" hidden><span id="doomed" class="grow"></span><button id="dyes">Delete</button><button id="dno" class="main">Keep</button></div>
+    <textarea id="say" aria-label="Message" placeholder="Say what to build or change. Enter sends"></textarea>
+    <div class="row"><span id="doing" class="muted grow"></span><button id="bstop">Stop</button><button id="bsend" class="main">Send</button></div>
+  </div>
+  <div data-block="browser" data-title="Browser">
+    <div class="row"><button id="back" title="Back">←</button><button id="forward" title="Forward">→</button><button id="reload" title="Reload">⟳</button><input id="address" class="grow" aria-label="Address" spellcheck="false"></div>
+    <div class="row"><button id="tpreview" class="on">Page</button><button id="tlog">Run log</button><span class="grow"></span><button id="run" class="main">▶ Run</button><button id="stop">Stop</button><button id="fix">Fix error</button></div>
+    <div class="row" id="board" hidden><span class="muted grow">Board</span><button id="eblueprint">Blueprint</button><button id="ecompile">Compile</button><button id="eupload" class="main">Upload to board</button></div>
+    <label class="muted"><input type="checkbox" id="auto"> Let FRIDAY test this project (installs packages and runs it)</label>
+    <div id="mode" class="muted"></div><iframe id="frame" title="Preview" hidden></iframe><div id="empty" class="muted">Your app appears here.</div><div id="console" hidden></div><pre id="log" hidden></pre>
+  </div>
+  <div data-block="terminal" data-title="Panel">
+    <div class="panes"><button data-pane="term" class="on">Terminal</button><button data-pane="problems">Problems</button><button data-pane="output">Output</button></div>
+    <div id="paneterm"><div class="muted" id="cwd"></div><pre id="term"></pre>
+    <div class="row"><input id="command" class="grow" aria-label="Command" placeholder="Type a PowerShell command, then Enter" spellcheck="false"><button id="trun" class="main">Run</button><button id="tstop">Stop</button></div></div>
+    <div id="problems" hidden></div><pre id="output" hidden></pre>
+  </div>
+  <div data-block="projects" data-title="Projects and memory"><button id="new" class="item main">+ New project</button><div id="projects"></div><h2>Skills</h2><div id="skills" class="muted"></div><label class="muted">+ Add a SKILL.md<input id="skillfile" type="file" accept=".md"></label><h2>Lessons</h2><div id="lessons" class="muted"></div><h2>About you</h2><div id="facts" class="muted"></div></div>
+</div>
+<div id="modal" hidden><div><div id="ask"></div><input id="answer"><div class="row"><button id="yes" class="main">OK</button><button id="no">Cancel</button></div></div></div>
+<script src="/neurons.js"></script>
+<script src="/blueprint.js"></script>
+<script src="/vs/loader.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+let state = {projects:[],chat:[],files:{},steps:[]}, drawn = {};
+let picked = "", mode = "code", editing = null, view = "preview", log = "", note = "", project = "";
+let live = "", history_ = [], at = -1, errors = [], shown = null;
+let tabs = [], selected = "", runWatch = 0, opened = false;
+const shut = new Set();  // Folders closed in the tree.
+const open_ = new Set(), closed_ = new Set();
+
+// Our own dialogs: the desktop window does not always show the browser's.
+function dialog(text, input) {
+  return new Promise(done => {
+    $("ask").textContent = text; $("answer").hidden = !input; $("answer").value = ""; $("modal").hidden = false;
+    (input ? $("answer") : $("yes")).focus();
+    const end = value => { $("modal").hidden = true; done(value); };
+    $("yes").onclick = () => end(input ? $("answer").value.trim() : true);
+    $("no").onclick = () => end(input ? "" : false);
+    $("answer").onkeydown = e => { if (e.key === "Enter") $("yes").onclick(); };
+  });
+}
+async function call(action, body = {}) {
+  const res = await fetch("/api/workspace/" + action, {method:"POST", headers:{"Content-Type":"application/json","X-MARS":"1"}, body:JSON.stringify({project:state.current, ...body})});
+  const data = await res.json();
+  if (!res.ok) { note = data.error || "That failed"; $("caption").textContent = note; throw new Error(note); }
+  if (data.projects) { state = data; draw(); }
+  return data;
+}
+async function poll() {
+  try { const res = await fetch("/api/workspace/state"); if (res.ok) { state = await res.json(); draw(); } }
+  catch { $("caption").textContent = "MARS is not running."; }
+  setTimeout(poll, state.busy ? 600 : 1500);
+}
+function el(tag, text, cls) { const e = document.createElement(tag); e.textContent = text; if (cls) e.className = cls; return e; }
+function changed(key, value) { const s = JSON.stringify(value); if (drawn[key] === s) return false; drawn[key] = s; return true; }
+
+// ---- code viewer ----
+const TOKEN = /(\/\/.*$|\/\*.*?\*\/|<!--.*?-->|(?:^|\s)#\s.*$)|("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`(?:[^`\\]|\\.)*`)|(<\/?[A-Za-z][\w-]*|\/?>)|\b(const|let|var|function|return|if|else|for|while|class|new|import|from|export|def|in|not|and|or|try|catch|except|async|await|None|True|False|true|false|null|this|self|with|as|break|continue)\b|\b(\d+(?:\.\d+)?)\b/g;
+function colour(text) {
+  const out = document.createElement("span"); let last = 0;
+  if (text.length > 600) { out.textContent = text; return out; }
+  for (const m of text.matchAll(TOKEN)) {
+    out.append(text.slice(last, m.index), el("span", m[0], m[1] ? "c" : m[2] ? "s" : m[3] ? "t" : m[4] ? "k" : "n"));
+    last = m.index + m[0].length;
+  }
+  out.append(text.slice(last)); return out;
+}
+function paint(rows) {
+  let number = 0;
+  $("code").replaceChildren(...rows.slice(0, 4000).map(([mark, text]) => {
+    const line = el("div", "", "line" + (mark === "+" ? " add" : mark === "-" ? " del" : ""));
+    line.append(el("em", mark === "-" ? "−" : String(++number)), colour(text));
+    return line;
+  }));
+}
+function current() {
+  if (state.busy && state.live && state.live.file) return state.live.file;
+  const names = Object.keys(state.files);
+  return names.includes(picked) ? picked : names.includes(state.last_file) ? state.last_file : names.includes("index.html") ? "index.html" : names[0] || "";
+}
+const base = name => name.slice(name.lastIndexOf("/") + 1);
+const TYPES = {js:["JS","#f1d44b","javascript"], mjs:["JS","#f1d44b","javascript"], cjs:["JS","#f1d44b","javascript"], jsx:["JSX","#5ed3f3","javascript"], ts:["TS","#4b9cf1","typescript"], tsx:["TSX","#4b9cf1","typescript"],
+  py:["PY","#5a9fd4","python"], html:["<>","#f08050","html"], css:["#","#6aa6ff","css"], json:["{}","#cbcb41","json"], md:["M↓","#8ab4f8","markdown"], sql:["DB","#e38cd6","sql"], go:["GO","#4fd0e0","go"], rs:["RS","#e0a080","rust"],
+  java:["J","#e07050","java"], cs:["C#","#b58cff","csharp"], php:["PHP","#a58cf0","php"], yml:["Y","#cc8888","yaml"], yaml:["Y","#cc8888","yaml"], sh:["$","#8fd18f","shell"], ps1:["PS","#6aa6ff","powershell"], txt:["≡","#999","plaintext"]};
+const type = name => TYPES[name.slice(name.lastIndexOf(".") + 1).toLowerCase()] || ["≡", "#999", "plaintext"];
+function fileIcon(name) { const [letters, colour_] = type(name), i = el("span", letters, "ft"); i.style.color = colour_; return i; }
+function openFile(name) {
+  if (editing !== null) stopEditing();
+  picked = selected = name; drawn.code = ""; openBlock("code"); drawTree(); drawCode();
+  if (name.endsWith(".html") && !built()) go(name);
+}
+function drawTree() {
+  const names = Object.keys(state.files), cur = current();
+  if (selected && !names.some(n => n === selected || n.startsWith(selected + "/"))) selected = "";
+  if (!changed("tree", [state.current, names, selected || cur, [...shut]])) return;
+  const root = {};
+  for (const name of names) { let at_ = root; const bits = name.split("/"); bits.forEach((bit, i) => at_ = at_[bit] = i === bits.length - 1 ? name : at_[bit] || {}); }
+  const rows = [];
+  const walk = (node, path, depth) => {
+    const keys = Object.keys(node).sort((a, b) => (typeof node[a] === "string") - (typeof node[b] === "string") || a.localeCompare(b));
+    for (const key of keys) {
+      const folder = typeof node[key] !== "string", full = path ? path + "/" + key : key;
+      const row = el("div", "", (folder ? "dir " : "") + (full === (selected || cur) ? "on" : ""));
+      row.append(folder ? el("span", shut.has(full) ? "▸" : "▾", "ft") : fileIcon(key), el("span", key));
+      row.style.paddingLeft = 6 + depth * 13 + "px"; row.title = full;
+      row.onclick = () => { if (!folder) return openFile(full); selected = full; shut.has(full) ? shut.delete(full) : shut.add(full); drawTree(); };
+      rows.push(row);
+      if (folder && !shut.has(full)) walk(node[key], full, depth + 1);
+    }
+  };
+  walk(root, "", 0);
+  $("tree").replaceChildren(...(rows.length ? rows : [el("p", "Files and folders show here.", "muted")]));
+}
+function drawTabs(name) {
+  tabs = tabs.filter(t => state.files[t] !== undefined);
+  if (name && !tabs.includes(name)) tabs.push(name);
+  if (tabs.length > 12) tabs.splice(tabs.findIndex(t => t !== name), 1);
+  if (!changed("tabs", [tabs, name, tabs.map(dirty)])) return;
+  $("tabs").replaceChildren(...tabs.map(t => {
+    const tab = el("span", "", t === name ? "on" : ""), x = el("button", "✕");
+    tab.append(fileIcon(t), el("b", base(t) + (dirty(t) ? " ●" : "")), x); tab.title = t; tab.setAttribute("role", "tab"); x.title = "Close";
+    tab.onclick = () => openFile(t);
+    x.onclick = async e => { e.stopPropagation(); if (dirty(t)) { if (!await dialog("Close " + base(t) + " without saving your changes?")) return; docs.delete(key(t)); } if (editing === t) stopEditing(); tabs = tabs.filter(o => o !== t); if (picked === t || name === t) picked = tabs.at(-1) || ""; drawn.code = drawn.tabs = ""; if (tabs.length) drawCode(); else { $("tabs").replaceChildren(); $("code").replaceChildren(); closed_.add(state.current); } };
+    return tab;
+  }));
+  const on = $("tabs").querySelector(".on"); if (on) on.scrollIntoView({block:"nearest", inline:"nearest"});
+}
+async function drawCode() {
+  const writing = state.busy && state.live && state.live.file;
+  const name = current(), names = Object.keys(state.files);
+  if (writing && !names.includes(name)) names.push(name);
+  if (writing || picked || !closed_.has(state.current)) drawTabs(name);
+  $("writing").textContent = writing ? "✎ FRIDAY is writing " + name + "…" : editing ? "Editing " + editing : "";
+  $("edit").disabled = !names.length || state.busy; $("undo").disabled = !state.current || state.busy;
+  if (editing !== null) return;
+  const inEditor = !!ed && !writing && mode === "code" && !!name;
+  $("monaco").hidden = !inEditor; $("code").hidden = inEditor;
+  if (ed) { $("edit").hidden = true; $("save").hidden = !(inEditor && dirty(name)); }
+  if (inEditor) return showDoc(name);
+  if (writing) {
+    if (changed("code", ["live", name, state.live.text])) { paint(state.live.text.split("\n").map(t => ["+", t])); $("code").scrollTop = $("code").scrollHeight; }
+    return;
+  }
+  if (!changed("code", [state.current, name, mode, state.files[name], (state.steps || []).length])) return;
+  if (!name) { $("code").replaceChildren(el("div", "  Files FRIDAY writes will open here.", "muted")); return; }
+  const rows = (await call("view", {name})).rows;
+  if (name !== current()) return;
+  let list = rows;
+  if (mode === "diff") {
+    list = rows.filter(r => r[0] !== " ");
+    if (!list.length) list = [[" ", "Nothing changed in this file in the last step."]];
+  }
+  paint(list);
+  if (mode === "code") { const first = $("code").querySelector(".add,.del"); $("code").scrollTop = first ? Math.max(0, first.offsetTop - $("code").offsetTop - 60) : 0; }
+}
+
+// ---- the editor from VS Code ----
+let ed = null, shownDoc = "";
+const docs = new Map(), views = new Map();  // One document for each file, so unsaved typing is never lost.
+const key = name => state.current + "/" + name;
+const dirty = name => { const d = docs.get(key(name)); return !!d && d.model.getValue() !== d.saved; };
+function showDoc(name) {
+  const id = key(name), disk = state.files[name] ?? "";
+  let d = docs.get(id);
+  if (!d) {
+    d = {model: monaco.editor.createModel(disk, type(name)[2]), saved: disk};
+    d.model.onDidChangeContent(() => { drawTabs(shownName()); $("save").hidden = !dirty(shownName()); });
+    docs.set(id, d);
+  } else if (disk !== d.saved) {
+    if (d.model.getValue() === d.saved) { const view = shownDoc === id && ed.saveViewState(); d.model.setValue(disk); if (view) ed.restoreViewState(view); }
+    d.saved = disk;  // Your own unsaved typing wins; saving writes it.
+  }
+  if (shownDoc !== id) {
+    if (shownDoc) views.set(shownDoc, ed.saveViewState());
+    shownDoc = id; ed.setModel(d.model); ed.restoreViewState(views.get(id) || null);
+  }
+  ed.updateOptions({readOnly: !!state.busy});
+  $("slanguage").textContent = type(name)[2];
+  drawTabs(name);
+}
+const shownName = () => shownDoc.slice(shownDoc.indexOf("/") + 1);
+async function saveDoc(id) {
+  const d = docs.get(id); if (!d || d.model.getValue() === d.saved) return;
+  const cut = id.indexOf("/"), content = d.model.getValue(), before = d.saved;
+  d.saved = content;
+  try { await call("save", {project: id.slice(0, cut), name: id.slice(cut + 1), content}); }
+  catch (error) { d.saved = before; throw error; }
+  drawn.tabs = ""; drawCode();
+}
+// Before FRIDAY reads or runs the project, your typing is on disk.
+async function saveAll() { for (const id of docs.keys()) if (id.startsWith(state.current + "/")) await saveDoc(id); }
+function paintEditor() {
+  if (!window.monaco || !monaco.editor) return;
+  const style = getComputedStyle(document.body), bg = style.getPropertyValue("--bg").trim(), light = document.body.dataset.theme === "pearl";
+  monaco.editor.defineTheme("mars", {base: light ? "vs" : "vs-dark", inherit: true, rules: [], colors: {"editor.background": bg}});
+  monaco.editor.setTheme("mars");
+}
+function startEditor() {
+  ed = monaco.editor.create($("monaco"), {model: null, automaticLayout: true, fontSize: 13, fontFamily: "Cascadia Code, Consolas, monospace",
+    minimap: {enabled: true}, scrollBeyondLastLine: false, tabSize: 2, bracketPairColorization: {enabled: true}});
+  // Folders like frontend/ import each other; without their packages the checker would complain about every import.
+  for (const d of [monaco.languages.typescript.javascriptDefaults, monaco.languages.typescript.typescriptDefaults]) {
+    d.setDiagnosticsOptions({noSemanticValidation: true});
+    d.setCompilerOptions({jsx: monaco.languages.typescript.JsxEmit.React, allowJs: true, allowNonTsExtensions: true});
+  }
+  ed.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => saveDoc(shownDoc).catch(() => {}));
+  ed.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyP, openQuick);
+  ed.onDidChangeCursorPosition(e => $("scursor").textContent = "Ln " + e.position.lineNumber + ", Col " + e.position.column);
+  monaco.editor.onDidChangeMarkers(drawProblems);
+  paintEditor(); drawn.code = ""; drawCode().catch(() => {});
+}
+
+// ---- problems and output ----
+function drawProblems() {
+  const found = [];
+  if (window.monaco && monaco.editor) for (const m of monaco.editor.getModelMarkers({})) {
+    const hit = [...docs].find(([id, d]) => d.model.uri.toString() === m.resource.toString() && id.startsWith(state.current + "/"));
+    if (hit && m.severity >= 4) found.push({name: hit[0].slice(hit[0].indexOf("/") + 1), line: m.startLineNumber, text: m.message});
+  }
+  const report = [...(state.chat || [])].reverse().find(m => m.who === "tester");
+  const said = report && /errors found|script errors|crashed|failed/i.test(report.text) ? report.text : "";
+  $("sproblems").textContent = "⊗ " + (found.length + (said ? 1 : 0)) + " problems";
+  if (!changed("problems", [found, said])) return;
+  const rows = found.map(p => { const d = el("div", p.name + ":" + p.line + "  " + p.text); d.onclick = () => { openFile(p.name); setTimeout(() => { if (ed) { ed.revealLineInCenter(p.line); ed.setPosition({lineNumber: p.line, column: 1}); ed.focus(); } }, 150); }; return d; });
+  if (said) rows.push(el("div", said));
+  $("problems").replaceChildren(...(rows.length ? rows : [el("p", "No problems found.", "muted")]));
+}
+function showPane(name) {
+  for (const b of document.querySelectorAll("[data-pane]")) b.classList.toggle("on", b.dataset.pane === name);
+  $("paneterm").hidden = name !== "term"; $("problems").hidden = name !== "problems"; $("output").hidden = name !== "output";
+}
+for (const b of document.querySelectorAll("[data-pane]")) b.onclick = () => showPane(b.dataset.pane);
+
+// ---- Ctrl+P: go to a file ----
+let pick = 0;
+function findFiles() {
+  const typed = $("qinput").value.toLowerCase();
+  const fits = name => { let at_ = 0; for (const c of typed) { at_ = name.toLowerCase().indexOf(c, at_); if (at_++ < 0) return false; } return true; };
+  return Object.keys(state.files).filter(fits).sort((a, b) => !base(a).toLowerCase().includes(typed) - !base(b).toLowerCase().includes(typed)).slice(0, 30);
+}
+function drawQuick() {
+  const list = findFiles(); pick = Math.max(0, Math.min(pick, list.length - 1));
+  $("found").replaceChildren(...list.map((name, i) => { const d = el("div", "", i === pick ? "on" : ""); d.append(fileIcon(name), el("span", name)); d.onclick = () => { $("quick").hidden = true; openFile(name); }; return d; }));
+}
+function openQuick() { $("quick").hidden = false; $("qinput").value = ""; pick = 0; drawQuick(); $("qinput").focus(); }
+$("qinput").oninput = () => { pick = 0; drawQuick(); };
+$("qinput").onkeydown = e => {
+  if (e.key === "Escape") { e.stopPropagation(); $("quick").hidden = true; }
+  else if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); pick += e.key === "ArrowDown" ? 1 : -1; drawQuick(); }
+  else if (e.key === "Enter") { const name = findFiles()[pick]; $("quick").hidden = true; if (name) openFile(name); }
+};
+$("qinput").onblur = () => setTimeout(() => $("quick").hidden = true, 200);
+addEventListener("keydown", e => { if ((e.ctrlKey || e.metaKey) && ["p", "s"].includes(e.key.toLowerCase())) { e.preventDefault(); if (e.key.toLowerCase() === "p") openQuick(); else saveDoc(shownDoc).catch(() => {}); } });
+addEventListener("beforeunload", e => { if ([...docs.values()].some(d => d.model.getValue() !== d.saved)) e.preventDefault(); });
+
+// ---- built-in browser ----
+// Safe mode shows the project cut off from the network and from MARS. Live mode, after Run, is a real local server.
+const HELPER = '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'unsafe-inline\'; style-src \'unsafe-inline\'; img-src data: blob:; media-src data: blob:">'
+  + '<script>(()=>{const d={};const s={getItem:k=>k in d?d[k]:null,setItem:(k,v)=>{d[k]=String(v)},removeItem:k=>{delete d[k]},clear:()=>{for(const k in d)delete d[k]}};try{Object.defineProperty(window,"localStorage",{value:s})}catch{}'
+  + 'const say=m=>parent.postMessage({mars:"error",text:String(m).slice(0,400)},"*");addEventListener("error",e=>say(e.message+" (line "+e.lineno+")"));addEventListener("unhandledrejection",e=>say(e.reason));'
+  + 'const old=console.error;console.error=(...a)=>{say(a.join(" "));old(...a)};'
+  + 'addEventListener("click",e=>{const a=e.target.closest&&e.target.closest("a[href]");if(!a)return;const h=a.getAttribute("href");if(h[0]==="#")return;e.preventDefault();parent.postMessage({mars:"go",href:h},"*")})})()<\/script>';
+const built = () => Object.keys(state.files).some(n => base(n) === "package.json");
+function bundle(start) {
+  let page = state.files[start];
+  if (page === undefined) return null;
+  const folder = start.slice(0, start.length - base(start).length);
+  const local = name => state.files[folder + name.replace(/^\.\//, "")];
+  page = page.replace(/<link\b[^>]*href=["']([^"']+\.css)["'][^>]*>/gi, (m, n) => local(n) !== undefined ? "<style>" + local(n) + "</style>" : m);
+  page = page.replace(/<script\b([^>]*?)\bsrc=["']([^"']+)["']([^>]*)><\/script>/gi, (m, a, n, b) => local(n) !== undefined ? "<script" + a + b + ">" + local(n).replace(/<\/script/gi, "<\\/script") + "<\/script>" : m);
+  return "<!doctype html>" + HELPER + page.replace(/^\s*<!doctype[^>]*>/i, "");
+}
+const address = () => at < 0 ? "" : history_[at];
+function go(to) {
+  history_ = history_.slice(0, at + 1); history_.push(to); at = history_.length - 1; shown = null; drawBrowser();
+}
+function drawBrowser() {
+  const pages = built() ? [] : Object.keys(state.files).filter(n => n.endsWith(".html") && !/(^|\/)templates\//.test(n));
+  if (at < 0 && pages.length) { history_ = [pages.includes("index.html") ? "index.html" : pages[0]]; at = 0; }
+  const to = address(), running = to.startsWith("http://"), source = running ? null : bundle(to);
+  const visible = view === "preview" && (running || source !== null);
+  $("frame").hidden = !visible; $("empty").hidden = view !== "preview" || visible; $("log").hidden = view !== "log";
+  $("log").textContent = log || "Nothing has been run yet.";
+  $("empty").textContent = !state.busy && Object.keys(state.files).length ? "There is no web page to show. Press Run for a program." : "Your app appears here.";
+  if (document.activeElement !== $("address")) $("address").value = running ? to : to ? "preview://" + to : "";
+  $("mode").textContent = !to ? "" : running ? "Running for real: saved data stays" : "Safe preview: reloads after each edit, no internet, data is not saved. Press Run to use it for real";
+  $("back").disabled = at <= 0; $("forward").disabled = at >= history_.length - 1; $("reload").disabled = !to;
+  const key = running ? to : source;
+  if (key !== null && key !== shown) {
+    shown = key; errors = [];
+    const frame = $("frame"), fresh = frame.cloneNode();  // A new frame, so it never keeps an old page.
+    fresh.removeAttribute("src"); fresh.removeAttribute("srcdoc");
+    fresh.setAttribute("sandbox", running ? "allow-scripts allow-same-origin allow-forms allow-modals" : "allow-scripts allow-modals");
+    if (running) fresh.src = to; else fresh.srcdoc = source;
+    frame.replaceWith(fresh);
+  }
+  $("console").hidden = view !== "preview" || !errors.length;
+  $("console").textContent = errors.join("\n");
+}
+addEventListener("message", e => {
+  if (!e.data || e.source !== $("frame").contentWindow || address().startsWith("http://")) return;
+  if (e.data.mars === "error" && errors.length < 20) { errors.push(String(e.data.text).slice(0, 400)); drawBrowser(); }
+  if (e.data.mars === "go") { const name = String(e.data.href).split(/[?#]/)[0].replace(/^\.?\//, ""); if (state.files[name] !== undefined) go(name); }
+});
+
+// ---- activity feed ----
+function card(s) {
+  const d = el("details", "", "card " + s.state), head = el("summary", "");
+  const seconds = s.state === "working" ? Math.max(0, Math.round(state.now - s.start)) : s.seconds;
+  head.append(el("span", "", "dot"), el("span", s.title, "grow"));
+  if (s.kind === "file") head.append(el("span", "+" + s.added, "plus"), el("span", "−" + s.removed, "minus"));
+  else head.append(el("span", s.state === "working" ? "working " + seconds + "s" : (s.state === "done" ? "" : s.state + " ") + (seconds === undefined ? "" : seconds + "s"), "muted"));
+  const body = el("pre", "");
+  if (s.kind === "file") body.append(...(s.detail || "").split("\n").map(t => el("div", t, t[0] === "+" ? "plus" : t[0] === "-" ? "minus" : "muted")));
+  else body.textContent = s.detail || (s.state === "working" ? "Waiting for the model…" : "No details");
+  d.append(head, body);
+  d.open = open_.has(s.id);
+  head.onclick = () => { d.open ? open_.delete(s.id) : open_.add(s.id); };
+  return d;
+}
+function drawFeed() {
+  const steps = state.steps || [], busy = steps.some(s => s.state === "working");
+  if (!changed("feed", [state.current, steps, busy ? Math.round(state.now) : 0])) return;
+  const feed = $("feed"), bottom = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 40;
+  feed.replaceChildren(...(steps.length ? steps.map(card) : [el("div", "What FRIDAY does will show here, step by step.", "muted")]));
+  if (bottom) feed.scrollTop = feed.scrollHeight;
+}
+
+function draw() {
+  if (state.current !== project) { clearTimeout(runWatch); tabs = []; selected = ""; shut.clear(); project = state.current; picked = ""; editing = null; history_ = []; at = -1; shown = null; log = ""; open_.clear(); showEditor(false); }
+  if (state.last_file && changed("last", state.last_file)) picked = "";
+  if (changed("content", state.files) && address().startsWith("http://") && !state.running) {
+    // New code is shown in safe mode first. Running it for real stays your click.
+    const name = "index.html"; history_ = state.files[name] !== undefined ? [name] : []; at = history_.length - 1; shown = null;
+  }
+  if (changed("projects", [state.projects, state.current])) $("projects").replaceChildren(...state.projects.map(p => { const b = el("button", p.name, "item" + (p.id === state.current ? " on" : "")); b.onclick = () => call("open", {project:p.id}); return b; }));
+  for (const k of ["skills","lessons","facts"]) if (changed(k, state[k])) $(k).replaceChildren(...((state[k] || []).length ? state[k].slice(-8).map(t => el("div", "• " + t)) : [el("div", "None yet")]));
+  drawStage(); drawAgents(); Blueprint.update(state);
+  $("loop").textContent = state.loop || "";
+  const off = state.muted || !state.voice_on;
+  $("voice").textContent = !state.has_mic ? "Voice unavailable: type instead" : state.muted ? "Microphone muted" : off ? "Voice off" : "Voice on: just talk";
+  drawFeed(); drawBrowser(); drawTree(); drawTalk(); drawProblems();
+  $("root").textContent = ((state.projects || []).find(p => p.id === state.current) || {}).name || "";
+  $("output").textContent = log || "Nothing has been run yet.";
+  $("auto").checked = !!state.autorun;
+  if (!blocks.terminal.hidden && changed("termfor", state.current)) terminal("read");
+  if (!blocks.code.hidden) drawCode().catch(() => {});
+}
+
+// ---- buttons ----
+function showEditor(on) { $("editor").hidden = !on; $("code").hidden = on; $("save").hidden = !on; $("discard").hidden = !on; $("edit").hidden = on; }
+function startEditing(name) { editing = name; $("editor").value = state.files[name] || ""; showEditor(true); $("editor").focus(); drawCode(); }
+function stopEditing() { editing = null; drawn.code = ""; showEditor(false); drawCode(); }
+$("edit").onclick = () => current() && startEditing(current());
+$("newfile").onclick = async () => {
+  const folder = state.files[selected] === undefined && selected ? selected + "/" : "";
+  const name = await dialog("Name of the new file. " + (folder ? "It goes in " + folder : "Like backend/app.py"), true);
+  if (!name) return;
+  openBlock("code");
+  if (!ed) return startEditing(folder + name);
+  await call("save", {name: folder + name, content: ""}); closed_.delete(state.current); openFile(folder + name);
+};
+$("save").onclick = async () => { if (ed && editing === null) return saveDoc(shownDoc); const name = editing; await call("save", {name, content: $("editor").value}); picked = selected = name; closed_.delete(state.current); stopEditing(); };
+$("discard").onclick = stopEditing;
+$("remove").onclick = async () => { const name = selected || current(); if (name && await dialog("Delete " + name + "? Undo can bring it back.")) await call("delete", {name}); };
+$("rename").onclick = async () => {
+  const name = selected || current(); if (!name) return;
+  const to = await dialog("New name for " + name + " (a folder in the name moves it)", true);
+  if (!to) return;
+  const full = to.includes("/") ? to : name.slice(0, name.length - base(name).length) + to;
+  await call("rename", {name, to: full}); tabs = tabs.map(t => t === name ? full : t); picked = selected = full; drawn.code = "";
+};
+$("vscode").onclick = async () => {
+  if (!state.current) return;
+  await saveAll();
+  const done = await call("vscode"); note = done.message; $("caption").textContent = note;
+  if (done.install) suggest(done.install);
+};
+function suggest(command) { openBlock("terminal"); $("command").value = command; $("command").focus(); terminal("read"); }
+for (const [id, value] of [["mcode","code"],["mdiff","diff"]]) $(id).onclick = () => { mode = value; $("mcode").classList.toggle("on", value === "code"); $("mdiff").classList.toggle("on", value === "diff"); drawCode(); };
+for (const [id, value] of [["tpreview","preview"],["tlog","log"]]) $(id).onclick = () => { showView(value); };
+function showView(value) { openBlock("browser"); view = value; $("tpreview").classList.toggle("on", value === "preview"); $("tlog").classList.toggle("on", value === "log"); drawBrowser(); }
+// ---- the chat beside the code ----
+function drawTalk() {
+  const chat = (state.chat || []).slice(-40), box = $("talk");
+  if (changed("talk", [state.current, chat])) {
+    const low = box.scrollHeight - box.scrollTop - box.clientHeight < 60 || !box.childElementCount;
+    box.replaceChildren(...(chat.length ? chat.map(m => { const d = el("div", "", "msg" + (m.who === "you" ? " you" : "")); d.append(el("div", m.who, "who"), el("div", m.text)); return d; })
+      : [el("div", "Tell me what to build, or ask about the code.", "muted")]));
+    if (low) box.scrollTop = box.scrollHeight;
+  }
+  const doomed = state.pending_delete || [];
+  $("pending").hidden = !doomed.length || state.busy;
+  $("doomed").textContent = "Delete " + doomed.slice(0, 6).join(", ") + (doomed.length > 6 ? "…" : "") + "?";
+  $("board").hidden = !(state.files["design.json"] && state.files["platformio.ini"]);
+  $("doing").textContent = state.busy ? (state.loop ? state.loop + " · " : "") + state.status + "…" : "";
+  $("bstop").disabled = !state.busy; $("bsend").disabled = !!state.busy;
+}
+async function sendChat() {
+  const message = $("say").value.trim(); if (!message || state.busy) return;
+  await saveAll();
+  $("say").value = ""; note = ""; picked = "";
+  try { await call("chat", {message}); } catch { $("say").value = message; }
+}
+$("bsend").onclick = sendChat;
+$("say").onkeydown = e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendChat(); } };
+$("bstop").onclick = () => call("cancel");
+$("dyes").onclick = () => call("confirm_delete", {yes:true});
+$("dno").onclick = () => call("confirm_delete", {yes:false});
+
+$("back").onclick = () => { if (at > 0) { at--; shown = null; drawBrowser(); } };
+$("forward").onclick = () => { if (at < history_.length - 1) { at++; shown = null; drawBrowser(); } };
+$("reload").onclick = () => { shown = null; showView("preview"); };
+$("address").onkeydown = e => {
+  if (e.key !== "Enter") return;
+  const typed = $("address").value.trim(); $("address").blur();
+  // Only this project: its pages, or its own running server.
+  const site = history_.find(a => a.startsWith("http://"));
+  if (site && typed.startsWith(new URL(site).origin + "/")) go(typed);
+  else { const name = typed.replace(/^preview:\/\//, "").replace(/^\/+/, ""); if (state.files[name] !== undefined) go(name); else { note = "I can only show pages from this project."; draw(); } }
+  showView("preview");
+};
+$("new").onclick = async () => { const name = await dialog("Project name?", true); if (name) call("new", {name}); };
+$("skillfile").onchange = async () => { const f = $("skillfile").files[0]; if (f && await dialog("Add this skill? Its text guides the coder, so only add files you trust.")) await call("import_skill", {name:f.name, text:await f.text()}); $("skillfile").value = ""; };
+// The run log and the page, while servers are starting.
+async function watchRun(first) {
+  clearTimeout(runWatch);
+  const t = await call("runlog"); if (t.output) log = t.output;
+  if (t.url && !opened) { opened = true; go(t.url); showView("preview"); setTimeout(() => { shown = null; drawBrowser(); }, 2500); }
+  else drawBrowser();
+  if (t.running) runWatch = setTimeout(watchRun, 1000);
+}
+$("run").onclick = async () => {
+  if (!state.current) return;
+  await saveAll();
+  const plan_ = await call("runplan");
+  if (plan_.missing.length) {
+    const need = plan_.missing.map(m => m.name).join(" and ");
+    if (await dialog("This project needs " + need + ". Put the install command in the terminal? You press Enter to install it, then press Run again."))
+      suggest(plan_.missing[0].command + " --accept-source-agreements --accept-package-agreements");
+    return;
+  }
+  if (!plan_.web && !await dialog("Run this on your PC? It runs with your Windows permissions, and packages come from the internet.\n\n" + plan_.lines.join("\n"))) return;
+  openBlock("browser"); log = "Running…"; opened = false; errors = []; if (!plan_.web) showView("log");
+  const done = await call("run"); log = done.output;
+  if (done.url) { opened = true; go(done.url); showView("preview"); } else showView("log");
+  if (done.running) watchRun();
+};
+async function engineer(upload) {
+  if (!state.current || state.busy) return;
+  await saveAll();
+  const found = await call("engineer", {do:"check"});
+  if (!found.installed) {
+    if (await dialog("Compiling needs PlatformIO (free). Put the install command in the terminal? You press Enter, then press Compile again.")) { Blueprint.close(); suggest(found.install); }
+    return;
+  }
+  if (upload) {
+    if (found.errors.length) { await dialog("Not uploading. Fix this first:\n" + found.errors.join("\n")); return; }
+    if (!await dialog("Before uploading:\n- The wiring matches shop/wiring.md\n- 5V/3V3 does not touch GND\n- The board is on USB\n" + (found.moving ? "- IT HAS MOTORS: wheels off the ground, fingers clear\n" : "") + found.warnings.join("\n") + "\n\nUpload now?")) return;
+  }
+  await call("engineer", {do: upload ? "upload" : "compile"});
+  opened = true; log = "Starting PlatformIO…"; showView("log"); watchRun();
+}
+$("eblueprint").onclick = () => Blueprint.open();
+$("ecompile").onclick = () => engineer(false);
+$("eupload").onclick = () => engineer(true);
+$("stop").onclick = async () => { clearTimeout(runWatch); log = (await call("stop")).output; history_ = []; at = -1; shown = null; showView("log"); };
+$("auto").onchange = async () => {
+  const on = $("auto").checked;
+  if (on && !await dialog("Let FRIDAY install packages and run this project's code by herself while testing? Only for this project.")) { $("auto").checked = false; return; }
+  call("autorun", {on});
+};
+$("undo").onclick = () => state.current && call("undo");
+$("skill").onclick = async () => { if (!state.current) return; const name = await dialog("Name this skill", true); if (name) call("skill", {name}); };
+$("fix").onclick = () => {
+  const shell = /error|exception|traceback|failed|not recognized/i.test($("term").textContent) ? $("term").textContent : "";
+  const problem = errors.length ? errors.join("\n") : /error|exception|traceback|failed/i.test(log) ? log : shell || log;
+  if (!problem) { note = "No error seen yet. Press Run, or describe the problem in the box."; draw(); return; }
+  openBlock("chat"); call("chat", {message: "Fix this error from running the project:\n" + problem.slice(-3000)});
+};
+// Inside the FRIDAY desktop, the desktop itself says when you leave.
+if (window.top === window) addEventListener("pagehide", () => fetch("/api/workspace/leave", {method:"POST", keepalive:true, headers:{"Content-Type":"application/json","X-MARS":"1"}, body:"{}"}));
+// ---- blocks: tiled into the free space, so none ever covers another ----
+const AGENT_IDS = ["screen","extractor","optimizer","architect","coder","tester","learner","manager"];
+const AGENT_NAMES = ["Screen reader","Image reader","Prompt optimizer","Architect","Coder","Tester","Mistake learner","Skill manager"];
+const THEMES = ["obsidian","aurora","ember","emerald","rose","pearl"];
+const blocks = {}, GAP = 10, RAIL = 196;
+let layout = {}, loaded = false, saving = 0, seen = null, wasBusy = false;
+const openList = () => layout.open || (layout.open = []);
+
+function save() {
+  if (!loaded) return;
+  clearTimeout(saving); saving = setTimeout(() => call("layout", {layout}).catch(() => {}), 500);
+}
+function makeBlock(id, title, body) {
+  const box = el("article", "", "block"); box.hidden = true; box.dataset.id = id;
+  const head = el("header", ""), label = el("span", title), shut = el("button", "✕"); shut.title = "Close";
+  head.append(label, shut); body.classList.add("body"); box.append(head, body);
+  for (const side of ["n","s","e","w","ne","nw","se","sw"]) { const grip = el("div", "", "grip " + side); grip.dataset.side = side; box.append(grip); drag(box, grip, side); }
+  drag(box, head, "");
+  shut.onclick = () => closeBlock(id);
+  document.body.append(box); blocks[id] = box; return box;
+}
+// The room left for blocks: not the dock or the agent list.
+function area() { const foot = $("agents").offsetHeight + 40; return {x:56, y:66, w:innerWidth - 62, h:innerHeight - 66 - foot}; }
+const share = (weights, total) => { const sum = weights.reduce((a, b) => a + b, 0); return weights.map(w => total * w / sum); };
+const fit = (list, n) => list && list.length === n ? list : Array(n).fill(1);
+// With the file tree and the code open it is laid out like an editor:
+// files on the left, code in the middle, chat on the right, terminal underneath.
+const SEAM = 3;  // Panels sit edge to edge, as in VS Code.
+const editorMode = () => innerWidth >= 640 && openList().includes("files") && openList().includes("code");
+const clamp = (v, low, high) => Math.max(low, Math.min(v, high));
+function editorArrange() {
+  const a = area(), ide = layout.ide || (layout.ide = {l:210, r:330, b:190, split:.5});
+  // A tiny window can't show the page and the terminal together: the one you opened last stays.
+  if (a.w < 900 && a.h < 560 && !blocks.browser.hidden && !blocks.terminal.hidden)
+    hideBlock(openList().indexOf("browser") < openList().indexOf("terminal") ? "browser" : "terminal");
+  const open = openList(), middle = ["code", "browser"].filter(id => open.includes(id)), bottom = open.includes("terminal");
+  let side = open.filter(id => !["files", "code", "browser", "terminal"].includes(id)).sort((x, y) => (y === "chat") - (x === "chat"));
+  for (const id of side.splice(Math.max(1, Math.floor(a.h / 190)))) hideBlock(id);
+  const small = a.w < 900;  // A small window keeps every part, only narrower.
+  const l = small ? 140 : clamp(ide.l, 170, a.w * .28), r = side.length ? small ? 210 : clamp(ide.r, 250, a.w * .38) : 0;
+  const w = a.w - l - SEAM - (r ? r + SEAM : 0), b = bottom ? clamp(ide.b, 120, a.h * .55) : 0, h = a.h - (b ? b + SEAM : 0);
+  const show = (id, x, y, width, height, ...edges) => {
+    setBox(blocks[id], x, y, width, height);
+    for (const grip of blocks[id].querySelectorAll(".grip")) grip.hidden = !edges.includes(grip.dataset.side);
+  };
+  show("files", a.x, a.y, l, a.h, "e");
+  if (middle.length > 1 && w < 530) {  // No room side by side: one above the other.
+    const half = (h - SEAM) / 2;
+    show(middle[0], a.x + l + SEAM, a.y, w, half); show(middle[1], a.x + l + SEAM, a.y + half + SEAM, w, h - half - SEAM);
+  } else {
+    const first = middle.length > 1 ? clamp(w * ide.split, 260, w - 260 - SEAM) : w;
+    show(middle[0], a.x + l + SEAM, a.y, first, h, ...(middle.length > 1 ? ["e"] : []));
+    if (middle[1]) show(middle[1], a.x + l + SEAM + first + SEAM, a.y, w - first - SEAM, h, "w");
+  }
+  if (bottom) show("terminal", a.x + l + SEAM, a.y + h + SEAM, w, b, "n");
+  const weights = side.map(id => id === "chat" ? 2 : 1), heights = share(weights, a.h - SEAM * (side.length - 1));
+  let y = a.y;
+  side.forEach((id, i) => { show(id, a.x + a.w - r, y, r, heights[i], "w"); y += heights[i] + SEAM; });
+  document.body.classList.add("tiled");
+}
+function editorDrag(box, handle, side) {
+  return e => {
+    const id = box.dataset.id, ide = layout.ide, a = area(), px = e.clientX, py = e.clientY, w = box.offsetWidth, h = box.offsetHeight;
+    const total = blocks.code.offsetWidth + GAP + (blocks.browser.hidden ? 0 : blocks.browser.offsetWidth), code = blocks.code.offsetWidth;
+    handle.setPointerCapture(e.pointerId); document.body.classList.add("moving");
+    const move = m => {
+      const dx = m.clientX - px, dy = m.clientY - py;
+      if (id === "files") ide.l = clamp(w + dx, 170, a.w * .28);
+      else if (id === "terminal") ide.b = clamp(h - dy, 120, a.h * .55);
+      else if (id === "code") ide.split = clamp((code + dx) / total, .25, .75);
+      else if (id === "browser") ide.split = clamp((code + dx) / total, .25, .75);
+      else ide.r = clamp(w - dx, 250, a.w * .38);
+      arrange();
+    };
+    const done = () => {
+      for (const [n, f] of [["pointermove", move], ["pointerup", done], ["pointercancel", done]]) handle.removeEventListener(n, f);
+      document.body.classList.remove("moving"); save();
+    };
+    handle.addEventListener("pointermove", move); handle.addEventListener("pointerup", done); handle.addEventListener("pointercancel", done);
+  };
+}
+let grid = [];  // Which block is in which column and row.
+function columns() {
+  const a = area(), maxC = Math.max(1, Math.floor(a.w / 300)), maxR = Math.max(1, Math.floor(a.h / 180));
+  while (openList().length > maxC * maxR) hideBlock(openList()[0]);  // No room: the oldest one closes.
+  const open = openList(), n = open.length;
+  if (!n) return [];
+  let count = Math.min(maxC, n <= 3 ? n : Math.ceil(Math.sqrt(n)));
+  while (Math.ceil(n / count) > maxR) count++;
+  const out = []; let next = 0;
+  for (let c = 0; c < count; c++) {
+    const rows = Math.floor(n / count) + (c >= count - n % count ? 1 : 0);
+    out.push(open.slice(next, next += rows));
+  }
+  return out;
+}
+function setBox(box, x, y, w, h) { Object.assign(box.style, {left:x + "px", top:y + "px", width:w + "px", height:h + "px"}); }
+function arrange() {
+  document.body.classList.toggle("ide", editorMode());
+  if (editorMode()) return editorArrange();
+  grid = columns();
+  const a = area(), single = openList().length === 1;
+  layout.cw = fit(layout.cw, grid.length);
+  layout.rw = grid.map((col, c) => fit((layout.rw || [])[c], col.length));
+  const widths = share(layout.cw, a.w - GAP * (grid.length - 1));
+  let x = a.x;
+  grid.forEach((col, c) => {
+    const heights = share(layout.rw[c], a.h - GAP * (col.length - 1));
+    let y = a.y;
+    col.forEach((id, r) => {
+      const box = blocks[id], solo = single && (layout.solo || {})[id];
+      // A block on its own can be any size; together they share the space.
+      if (solo) {
+        const w = Math.min(Math.max(solo.w, 260), a.w), h = Math.min(Math.max(solo.h, 150), a.h);
+        setBox(box, a.x + Math.min(Math.max(solo.x, 0), a.w - w), a.y + Math.min(Math.max(solo.y, 0), a.h - h), w, h);
+      } else setBox(box, x, y, widths[c], heights[r]);
+      for (const grip of box.querySelectorAll(".grip")) {
+        const s = grip.dataset.side;  // Only show the edges that can move.
+        grip.hidden = !single && ((s.includes("e") && c === grid.length - 1) || (s.includes("w") && !c) || (s.includes("s") && r === col.length - 1) || (s.includes("n") && !r));
+      }
+      y += heights[r] + GAP;
+    });
+    x += widths[c] + GAP;
+  });
+  document.body.classList.toggle("tiled", openList().length > 0);
+}
+// Move the boundary between two neighbours, keeping both usable.
+function nudge(weights, i, pixels, total, least) {
+  const sizes = share(weights, total), room = sizes[i] + sizes[i + 1];
+  sizes[i] = Math.min(Math.max(sizes[i] + pixels, least), room - least); sizes[i + 1] = room - sizes[i];
+  return sizes;
+}
+function drag(box, handle, side) {
+  handle.addEventListener("pointerdown", e => {
+    if (e.button || e.target.tagName === "BUTTON") return;
+    e.preventDefault();
+    if (editorMode()) { if (side) editorDrag(box, handle, side)(e); return; }
+    const id = box.dataset.id, a = area(), single = openList().length === 1;
+    const from = {x:box.offsetLeft, y:box.offsetTop, w:box.offsetWidth, h:box.offsetHeight, px:e.clientX, py:e.clientY};
+    const c = grid.findIndex(col => col.includes(id)), r = grid[c].indexOf(id);
+    const cw = [...layout.cw], rw = [...layout.rw[c]];
+    handle.setPointerCapture(e.pointerId); document.body.classList.add("moving");
+    const move = m => {
+      const dx = m.clientX - from.px, dy = m.clientY - from.py;
+      if (single) {
+        let {x,y,w,h} = from;
+        if (!side) { x += dx; y += dy; }
+        if (side.includes("e")) w = Math.min(from.w + dx, a.x + a.w - x);
+        if (side.includes("s")) h = Math.min(from.h + dy, a.y + a.h - y);
+        if (side.includes("w")) { w = Math.min(Math.max(from.w - dx, 260), from.x + from.w - a.x); x = from.x + from.w - w; }
+        if (side.includes("n")) { h = Math.min(Math.max(from.h - dy, 150), from.y + from.h - a.y); y = from.y + from.h - h; }
+        layout.solo = layout.solo || {}; layout.solo[id] = {x:x - a.x, y:y - a.y, w, h};
+      } else if (!side) {
+        box.style.transform = `translate(${dx}px,${dy}px)`; box.style.zIndex = 20; return;
+      } else {
+        const width = a.w - GAP * (grid.length - 1), height = a.h - GAP * (grid[c].length - 1);
+        if (side.includes("e") && c < grid.length - 1) layout.cw = nudge(cw, c, dx, width, 260);
+        if (side.includes("w") && c > 0) layout.cw = nudge(cw, c - 1, dx, width, 260);
+        if (side.includes("s") && r < grid[c].length - 1) layout.rw[c] = nudge(rw, r, dy, height, 150);
+        if (side.includes("n") && r > 0) layout.rw[c] = nudge(rw, r - 1, dy, height, 150);
+      }
+      arrange();
+    };
+    const done = m => {
+      for (const [n, f] of [["pointermove", move], ["pointerup", done], ["pointercancel", done]]) handle.removeEventListener(n, f);
+      document.body.classList.remove("moving");
+      if (!side && !single) {  // Dropped on another block: they swap places.
+        box.style.transform = ""; box.style.zIndex = "";
+        const other = Object.values(blocks).find(b => b !== box && !b.hidden && m.clientX >= b.offsetLeft && m.clientX <= b.offsetLeft + b.offsetWidth && m.clientY >= b.offsetTop && m.clientY <= b.offsetTop + b.offsetHeight);
+        if (other) { const open = openList(), i = open.indexOf(id), j = open.indexOf(other.dataset.id); [open[i], open[j]] = [open[j], open[i]]; }
+        arrange();
+      }
+      save();
+    };
+    handle.addEventListener("pointermove", move); handle.addEventListener("pointerup", done); handle.addEventListener("pointercancel", done);
+  });
+}
+function mark(id, on) { for (const b of $("dock").children) if (b.dataset.id === id) b.classList.toggle("on", on); }
+function hideBlock(id) { blocks[id].hidden = true; layout.open = openList().filter(n => n !== id); mark(id, false); }
+function openBlock(id) {
+  if (id === "blueprint") return Blueprint.open();
+  if (id === "case") return Blueprint.showCase();
+  if (id === "prices") return Blueprint.showPrices();
+  if (id === "body") return Blueprint.showBody();
+  if (["tune", "pcb", "sheet", "sheet3d", "wires", "bench", "test", "serial", "backup"].includes(id)) return Blueprint.order(id);
+  if (!blocks[id] || !blocks[id].hidden) return;
+  blocks[id].hidden = false; openList().push(id); mark(id, true);
+  if (id === "code") delete drawn.code;
+  arrange(); save(); draw();
+}
+function closeBlock(id) { if (id === "blueprint") return Blueprint.close(); if (blocks[id] && !blocks[id].hidden) { hideBlock(id); arrange(); save(); } }
+function closeAll() { Blueprint.close(); for (const id of [...openList()]) hideBlock(id); arrange(); save(); }
+const toggle = id => blocks[id].hidden ? openBlock(id) : closeBlock(id);
+
+for (const source of document.querySelectorAll("[data-block]")) {
+  const body = el("div", ""); body.append(...source.childNodes);
+  makeBlock(source.dataset.block, source.dataset.title, body);
+}
+AGENT_IDS.forEach((id, i) => { makeBlock("agent-" + id, (i + 1) + ". " + AGENT_NAMES[i], el("div", "")).style.setProperty("--tag", AGENT_COLOURS[i]); });
+const DOCK_ICONS = {files:"M14 3H8v14h11V8zM14 3v5h5M8 7H5v14h11v-4", code:"M8 7l-5 5 5 5M16 7l5 5-5 5", chat:"M4 5h16v11H10l-5 4v-4H4z", activity:"M3 12h4l3-8 4 16 3-8h4",
+  browser:"M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18", terminal:"M3 5h18v14H3zM7 9l3 3-3 3M12 15h5", projects:"M3 6h6l2 2h10v11H3z"};
+for (const [id, text] of [["files","Files"],["code","Code"],["chat","AI chat"],["activity","Activity"],["browser","Browser"],["terminal","Terminal"],["projects","Projects"]]) {
+  const b = el("button", ""); b.dataset.id = id; b.title = text; b.setAttribute("aria-label", text); b.onclick = () => toggle(id);
+  b.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="' + DOCK_ICONS[id] + '"/></svg>'; $("dock").append(b);
+}
+addEventListener("resize", arrange);
+addEventListener("keydown", e => { if (e.key === "Escape" && $("modal").hidden && openList().length) closeBlock(openList().at(-1)); });
+
+// ---- upgrade and merge: ask how, show the request, show the plan, then build ----
+let planSeen = -1;
+const plan = (what, more) => call("plan", {do: what, ...more}).catch(() => {});
+$("bupgrade").onclick = () => state.current ? plan("upgrade") : null;
+$("bmerge").onclick = () => plan("merge");
+function drawPlanner() {
+  const p = state.planner || {stage: ""}, box = $("planner");
+  if (p.n === planSeen) return;  // Only when it changes, so typing is never wiped.
+  planSeen = p.n; box.hidden = !p.stage;
+  if (!p.stage) return;
+  const row = (...kids) => { const r = el("div", "", "row"); r.append(...kids); return r; };
+  const press = (label, act, cls) => { const b = el("button", label, cls); b.onclick = act; return b; };
+  const area = (value, hint, cls) => { const t = el("textarea", "", cls); t.value = value; t.placeholder = hint; t.setAttribute("aria-label", hint); return t; };
+  const cancel = press("Cancel", () => plan("cancel"));
+  const parts = [el("h3", p.title)];
+  if (p.stage === "pick") {
+    const pick = chosen => { const s = el("select", ""); for (const project of state.projects) { const o = el("option", project.name); o.value = project.id; s.append(o); } if (chosen) s.value = chosen; return s; };
+    const first = pick(p.first || state.current), second = pick((state.projects.find(x => x.id !== first.value) || {}).id);
+    parts.push(el("div", "Main project, and the one to bring into it:", "muted"), row(first, second), row(press("Next", () => plan("merge", {first: first.value, second: second.value}), "main"), cancel));
+  } else if (p.stage === "how") {
+    const how = area("", p.kind === "merge" ? "How should they join? For example: a Calculator button on the dashboard" : "How should I upgrade it? Type here, or just speak");
+    parts.push(how, row(press("Next", () => plan("answer", {text: how.value}), "main"), cancel));
+    setTimeout(() => how.focus());
+  } else if (p.stage === "thinking") {
+    parts.push(el("div", "Writing…", "muted"), row(cancel));
+  } else {
+    const made = area(p[p.stage], p.stage === "prompt" ? "The request" : "The building plan", "long"), change = area("", "What to change? Leave empty if it is right");
+    parts.push(el("div", p.stage === "prompt" ? "Is this what you want? You can edit it." : "The architect's plan. Shall I build it?", "muted"), made, change,
+      row(press(p.stage === "prompt" ? "Yes, make the plan" : "Yes, start building", () => plan("answer", {text: "yes", edited: made.value}), "main"),
+          press("Change it", () => change.value.trim() ? plan("answer", {text: change.value, edited: made.value}) : change.focus()), cancel));
+  }
+  box.replaceChildren(...parts);
+}
+
+// ---- the terminal: it runs only what you enter yourself ----
+let suggestSeen = null, watching = 0;
+async function terminal(what, command) {
+  clearTimeout(watching);
+  try {
+    const t = await call("terminal", {do: what, command});
+    const box = $("term"), low = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+    box.textContent = t.output || "Ready."; $("cwd").textContent = t.cwd; if (low) box.scrollTop = box.scrollHeight;
+    if (t.running) watching = setTimeout(() => terminal("read"), 700);
+  } catch (error) { $("term").textContent += "\n" + error.message; }
+}
+function runTyped() { const words = $("command").value.trim(); if (words) { $("command").value = ""; terminal("run", words); } }
+$("command").onkeydown = e => { if (e.key === "Enter") runTyped(); };
+$("trun").onclick = runTyped;
+$("tstop").onclick = () => terminal("stop");
+
+// ---- themes ----
+function setTheme(name) {
+  if (!THEMES.includes(name)) name = "obsidian";
+  layout.theme = name; document.body.dataset.theme = name; save(); paintEditor();
+}
+
+// ---- the eight agents and their neurons ----
+const cloud = neurons($("cloud"), {count: 10000, radius: .92, inner: .1});
+const chips = AGENT_IDS.map((id, i) => {
+  const b = el("button", ""), dot = el("i", ""); b.style.setProperty("--c", AGENT_COLOURS[i]);
+  b.append(dot, el("span", AGENT_NAMES[i])); b.onclick = () => toggle("agent-" + id); $("agents").append(b); return b;
+});
+
+function drawAgents() {
+  const agents = state.agents || [], steps = state.steps || [];
+  agents.forEach((a, i) => chips[i].className = a.state);
+  cloud.set(working(agents));
+  AGENT_IDS.forEach((id, i) => {
+    const box = blocks["agent-" + id];
+    if (box.hidden) return;
+    const a = agents[i] || {state:"idle", note:""}, mine = steps.filter(s => s.agent === id).slice(-12);
+    const writing = id === "coder" && state.busy && state.live && state.live.file ? state.live : null;
+    const working_ = mine.some(s => s.state === "working");
+    if (!changed("agent-" + id, [state.current, a, mine, writing, working_ ? Math.round(state.now) : 0])) return;
+    const body = box.querySelector(".body"), parts = [el("div", "Status: " + a.state + (a.note ? " · " + a.note : ""), "muted")];
+    if (writing) parts.push(el("div", "✎ Writing " + writing.file, "muted"), el("pre", writing.text, "livecode"));
+    if (id === "coder") parts.push(...steps.filter(s => s.kind === "file").slice(-8).map(card));
+    parts.push(...mine.slice().reverse().map(card));
+    if (!mine.length && !writing) parts.push(el("div", "Nothing yet. It shows here when this agent works.", "muted"));
+    body.replaceChildren(...parts);
+    const code = body.querySelector(".livecode"); if (code) code.scrollTop = code.scrollHeight;
+  });
+}
+
+// ---- what you asked for by voice ----
+function obey(order) {
+  if (order.do === "open") openBlock(order.value);
+  else if (order.do === "close") closeBlock(order.value);
+  else if (order.do === "close_all") closeAll();
+  else if (order.do === "theme") setTheme(order.value);
+  else if (order.do === "desk" && window.top === window && order.value !== "windows") location.href = "/desktop";
+}
+function drawStage() {
+  const current_ = (state.projects || []).find(p => p.id === state.current);
+  $("project").textContent = current_ ? current_.name + (state.locked === current_.id ? " · locked" : "") : "No project";
+  const last = [...(state.chat || [])].reverse().find(m => m.who === "friday");
+  $("caption").textContent = state.busy ? state.status + "…" : note || (last ? last.text : "");
+  if (!state.layout) return;
+  if (!loaded) {
+    layout = state.layout;
+    if (!layout.ide) { layout.open = ["files", "code", "chat", "terminal"]; layout.ide = {l:210, r:330, b:190, split:.5}; }
+    const wanted = (layout.open || []).filter(id => blocks[id]); layout.open = wanted;
+    for (const id of wanted) { blocks[id].hidden = false; mark(id, true); }
+    setTheme(layout.theme); loaded = true; arrange();
+  }
+  const ask_ = state.suggest || {n: 0};
+  if (suggestSeen === null) suggestSeen = 0;
+  if (ask_.n > suggestSeen) { suggestSeen = ask_.n; suggest(ask_.text); }
+  // A build lays out its own view: the code, the page and what is happening.
+  if (state.busy && !wasBusy) for (const id of ["files", "code", "chat"]) openBlock(id);
+  wasBusy = !!state.busy;
+  drawPlanner();
+  const orders = state.ui || [];
+  if (seen === null) seen = orders.length ? orders.at(-1).seq : 0;  // Old requests are not repeated.
+  for (const order of orders) if (order.seq > seen) { seen = order.seq; obey(order); }
+}
+// The subtitle: your words while you are still speaking.
+async function subtitle() {
+  let wait = 1200;
+  try {
+    const res = await fetch("/api/workspace/hear", {method:"POST", headers:{"Content-Type":"application/json","X-MARS":"1"}, body:"{}"});
+    if (res.ok) {
+      const ear = await res.json();
+      const writing = /transcribing/i.test(ear.voice);
+      const words = ear.partial ? ear.partial + "…" : writing ? "Writing down your words…" : ear.pilot ? "Pilot: " + ear.pilot : ear.heard ? "You: " + ear.heard : "";
+      $("heard").hidden = !words;
+      $("heard").textContent = words;
+      $("heard").classList.toggle("live", !!ear.partial || writing);
+      if (ear.listening) wait = 300;
+    }
+  } catch {}
+  setTimeout(subtitle, wait);
+}
+// The desktop's pop-up changes the theme here too.
+addEventListener("message", e => {
+  if (e.origin !== location.origin || !e.data) return;
+  if (e.data.friday === "theme") setTheme(e.data.value);
+  if (e.data.friday === "open") openBlock(e.data.value);
+});
+if (window.require) {
+  const vs = location.origin + "/vs";  // The editor's helpers run apart from the page, so they need the full address.
+  require.config({paths: {vs}}); require(["vs/editor/editor.main"], startEditor);
+}
+call("enter");
+setTimeout(poll, 1500);
+subtitle();
+</script></body></html>

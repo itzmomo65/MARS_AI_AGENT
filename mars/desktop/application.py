@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from dataclasses import asdict, replace
 from threading import Lock, Thread
-from time import perf_counter
+import re
+from time import monotonic, perf_counter
 from typing import Any
 
 from mars.browser import BrowserLimits, BrowserService, VisibleBrowserProvider
@@ -36,6 +37,7 @@ from mars.intent import DesktopIntentRouter
 from mars.history import ChatHistory
 from mars.tools.web import register_web_tools
 from mars.assistant import Assistant
+from mars.workspace import Workspace
 
 
 class MarsApplication:
@@ -46,6 +48,7 @@ class MarsApplication:
         self.history = ChatHistory(settings.data_dir / "chat_history.jsonl")
         self.agent = agent
         self.assistant = Assistant(self)
+        self.workspace = Workspace(self)
         self.providers = providers
         self.tasks = tasks
         self.hands_free_error: str | None = None
@@ -55,6 +58,8 @@ class MarsApplication:
         self._speaker_verifier: Any | None = None
         self._speaker_verifier_error: str | None = None
         self._tts_lock = Lock()
+        self._talking = 0
+        self._talked_at = 0.0
         self.last_timing: dict[str, float | str] = {}
 
     def status(self) -> dict[str, Any]:
@@ -124,9 +129,15 @@ class MarsApplication:
             self._speaker_verifier_error = str(error)
         return self._speaker_verifier
 
+    def set_voice(self, pipeline) -> None:
+        """MARS and FRIDAY each speak in their own voice."""
+        if hasattr(pipeline.tts, "who"):
+            pipeline.tts.who = self.assistant.persona
+
     def _pipeline(self):
         if self._voice_pipeline is None:
             self._voice_pipeline = create_voice_pipeline(self.settings, lambda text: self.chat(text, speak=False)["message"])
+            self.set_voice(self._voice_pipeline)
             self._voice_pipeline.enable()
         return self._voice_pipeline
 
@@ -167,6 +178,14 @@ class MarsApplication:
             Thread(target=self._speak_desktop_response, args=(tts, text, perf_counter()), daemon=True, name="mars-tts-reminder").start()
 
     def _answer(self, message: str, started: float, source: str = "typed") -> dict[str, str]:
+        if source == "voice" and self.workspace.active():
+            reply = self.workspace.handle(message, source)
+            self.last_timing = {"route": "friday", "response_seconds": round(perf_counter() - started, 3)}
+            return {"message": reply, "provider": "friday", "model": "workspace"}
+        if called := re.match(r"\s*(?:(?:hey|ok|okay)[, ]+)?friday\b[,.!: ]+(.+)", message, re.I | re.S):
+            reply = self.workspace.ask_friday(called[1].strip(), source)
+            self.last_timing = {"route": "friday", "response_seconds": round(perf_counter() - started, 3)}
+            return {"message": reply, "provider": "friday", "model": "workspace"}
         reply = self.assistant.handle(message, source)
         if reply is not None:
             self.last_timing = {"route": "assistant", "response_seconds": round(perf_counter() - started, 3)}
@@ -219,6 +238,7 @@ class MarsApplication:
             Thread(target=self._speak_desktop_response, args=(tts, sentence.strip(), perf_counter()), daemon=True, name="mars-tts-stream").start()
 
     def _speak_desktop_response(self, tts: Any, message: str, started: float) -> None:
+        self._talking += 1
         try:
             with self._tts_lock:
                 tts.speak(message)
@@ -228,6 +248,13 @@ class MarsApplication:
             # error through status without turning a completed chat into a
             # failed HTTP request.
             self.hands_free_error = f"Text-to-speech playback failed: {str(error).replace(chr(10), ' ')[:240]}"
+        finally:
+            self._talking -= 1
+            self._talked_at = monotonic()
+
+    def talked_since(self, began: float) -> bool:
+        """Whether the microphone may have heard the app's own voice."""
+        return self._talking > 0 or self._talked_at > began
 
     def create_task(self, request: str) -> dict[str, Any]:
         planner = LLMPlanner(self.agent.provider, self.agent.registry, PlanValidator(self.agent.registry))

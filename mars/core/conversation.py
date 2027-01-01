@@ -1,10 +1,12 @@
 """Short-lived conversation context for one MARS process."""
 
 from mars.models import ChatRequest, Message, Role
+from mars.persona import MARS
 
 
 SYSTEM_PROMPT = (
-    "You are MARS, the user's personal AI assistant. Be concise and helpful. "
+    MARS + " "
+    "You are the user's personal AI assistant. "
     "Do not claim capabilities you do not have or pretend a tool was executed. "
     "Distinguish available from unavailable capabilities and respect tool permissions."
 )
