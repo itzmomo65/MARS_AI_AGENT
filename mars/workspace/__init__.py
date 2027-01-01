@@ -1012,7 +1012,9 @@ class Workspace:
             return {"install": body.install_command()}
         values = body.settings(self.body_settings(files))
         if do == "sheet3d":
-            return sheet.model(design, values, self.sheet_prices({**design, "layers": values["layers"]}))
+            made = sheet.model(design, values, self.sheet_prices({**design, "layers": values["layers"]}))
+            errors, _ = engineer.check(design, files.get(engineer.SKETCH, ""))
+            return {**made, "wires": [], "problem": errors[0]} if errors else made  # Never show unsafe wiring to copy.
         return sheet.make(design, values, folder)
 
     def sheet_prices(self, design: dict) -> dict[str, str]:

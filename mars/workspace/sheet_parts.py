@@ -287,3 +287,45 @@ def part(item: dict, floor: float, wheels: list) -> Mesh:
     if lib == "caster":
         return caster(x, y, -floor, floor)
     return generic(lib, x, y, z, w, d, h)
+
+
+def pin(item: dict, name: str) -> tuple[float, float, float]:
+    """Where a wire joins this part, on the same shapes as drawn above (typical modules)."""
+    lib, x, y, z, w, d, h = (item[k] for k in ("lib", "x", "y", "z", "w", "d", "h"))
+    name = name.upper()
+    number = int("".join(c for c in name if c.isdigit()) or 0)
+    if lib == "uno":
+        at = lambda u, v: (x - 34.3 + u, y - 26.7 + v, z + 10.6)
+        power = {"3V3": 36.2, "5V": 38.8, "GND": 41.3, "VIN": 46.4}
+        if name in power:
+            return at(power[name], 2.5)
+        if name.startswith("A"):
+            return at(51.2 + 2.54 * number, 2.5)
+        return at(64.4 - 2.54 * number if number < 8 else 43.9 - 2.54 * (number - 8), 50.8)
+    if lib == "l298n":
+        top = z + 12
+        inputs = ["ENA", "IN1", "IN2", "IN3", "IN4", "ENB"]
+        if name in inputs:
+            return (x + 16.5, y + 4.65 + 2.54 * inputs.index(name), z + 8.2)
+        if name.startswith("OUT"):
+            return (x - (8.5 if number % 2 else 3.5), y + (17.5 if number < 3 else -17.5), top)
+        return (x + 17, y + {"VS": -11, "GND": -6}.get(name, -1), top)
+    if lib == "tt_motor":
+        return (x + 31.5, y + (-5.5 if number == 1 else 5.5), z + 9.5)
+    if lib.startswith("battery"):
+        return (x + w / 2 + 7, y + (4 if name == "+" else -4), z + 12)
+    if lib == "ir_sensor":
+        order = ["VCC", "GND", "DO", "AO"]
+        return (x - 13, y - 3.81 + 2.54 * (order.index(name) if name in order else 3), z + 11)
+    if lib == "hcsr04":
+        order = ["VCC", "TRIG", "ECHO", "GND"]
+        return (x - 3.81 + 2.54 * (order.index(name) if name in order else 0), y - d / 2 + 2, z + 10.6)
+    if lib == "oled":
+        order = ["GND", "VCC", "SCL", "SDA"]
+        return (x - 3.81 + 2.54 * (order.index(name) if name in order else 0), y + d / 2 - 2, z + 4.6)
+    if lib == "esp32":
+        ground = name in {"GND", "VIN", "3V3", "5V"}
+        return (x - 20 + (number % 16) * 2.5, y + (-12 if ground else 12), z + 4.1)
+    if lib == "servo_sg90":
+        return (x - 16, y + {"VCC": 0, "5V": 0, "GND": -2}.get(name, 2), z + 4)
+    return (x + {"VCC": -2.54, "GND": 2.54}.get(name, 0), y - d / 2 + 2, z + min(h, 6) + 1.6)

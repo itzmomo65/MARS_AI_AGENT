@@ -436,3 +436,14 @@ def test_wiring_sheet_lists_every_wire_in_a_safe_order():
     assert len(words) == len(design["wires"])
     assert "black wire" in words[0] and "battery" in words[-1] and "+" in words[-1]
     assert any("Left motor" in w for w in words) and "Join on a breadboard row" in svg
+
+
+def test_3d_wires_match_the_wiring_sheet():
+    pytest.importorskip("manifold3d")
+    from mars.workspace import body, robots, sheet, wiring
+
+    design = engineer.load(robots.line_follower("build a line follower robot"))
+    made = sheet.model(design, body.settings({}), {})
+    assert made["missing"] == 0 and len(made["wires"]) == len(design["wires"])
+    assert [w["text"] for w in made["wires"]] == wiring.render(design)[1]
+    assert len({tuple(w["ends"][0]["at"] + w["ends"][1]["at"]) for w in made["wires"]}) == len(made["wires"])

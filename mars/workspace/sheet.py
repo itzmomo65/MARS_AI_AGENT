@@ -386,6 +386,26 @@ def _size_words(meshes: list, name: str) -> str:
     return " x ".join(f"{max(p[i] for p in points) - min(p[i] for p in points):.0f}" for i in range(3)) + " mm"
 
 
+def wires3d(design: dict, plan: dict) -> tuple[list[dict], int]:
+    """Each wire of the wiring sheet (same number and colour) with its two ends in space."""
+    from mars.workspace import wiring  # wiring draws on this module's sheet.
+
+    parts, wires = wiring._facts(design)
+    items = {i["id"]: i for i in plan["items"]}
+    shift = _explode(plan)
+    out, missing = [], 0
+    for wire in wires:
+        if not all(owner in items for owner, _ in wire["ends"]):
+            missing += 1  # LEDs, buttons and resistors have no place on the body.
+            continue
+        (a, pa), (b, pb) = wire["ends"]
+        out.append({"number": wire["number"], "colour": wire["colour"],
+                    "text": f"{wire['number']}. {wire['word']} wire: {parts[a]['name']} {pa.upper()}  to  {parts[b]['name']} {pb.upper()}",
+                    "ends": [{"at": [round(c, 2) for c in sheet_parts.pin(items[o], p)], "shift": shift(o)} for o, p in wire["ends"]],
+                    "names": [items[a]["name"], items[b]["name"]]})
+    return out, missing
+
+
 def model(design: dict, values: dict, prices: dict[str, str]) -> dict:
     """The same parts as the sheet, for the screen to draw in 3D. prices maps a part name to words."""
     plan, meshes = scene(design, values)
@@ -407,7 +427,8 @@ def model(design: dict, values: dict, prices: dict[str, str]) -> dict:
                       "about": {"size": _size_words(meshes, name), "wires": wires, "price": prices.get(name, "Price: not typed yet")}})
     every = [p for _, _, m in meshes for p in m.points]
     size = [round(max(p[i] for p in every) - min(p[i] for p in every)) for i in range(3)]
-    return {"parts": parts, "size": size, "floor": min(p[2] for p in every),
+    wires, missing = wires3d(design, plan)
+    return {"parts": parts, "size": size, "floor": min(p[2] for p in every), "wires": wires, "missing": missing, "width": plan["width"],
             "foot": f"{str(design.get('title') or 'Design')}  ·  {size[0]} x {size[1]} x {size[2]} mm  ·  drag to turn, scroll to zoom, right-drag to move"}
 
 
